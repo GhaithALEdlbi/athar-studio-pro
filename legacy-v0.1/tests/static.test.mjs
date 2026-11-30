@@ -1,0 +1,10 @@
+import {readFileSync} from 'node:fs';
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+const src=readFileSync(new URL('../src/app.js',import.meta.url),'utf8');
+const css=readFileSync(new URL('../src/styles.css',import.meta.url),'utf8');
+const bundled=readFileSync(new URL('../dist/athar-studio.html',import.meta.url),'utf8');
+test('contains six themes and twelve slide layouts',()=>{for(const t of ['majestic','manuscript','academic','emerald','cinema','youth'])assert.ok(src.includes(`id:'${t}'`));for(const l of ['title','section','bullets','split','quote','image','question','timeline','stats','cards','compare','closing'])assert.ok(src.includes(`id:'${l}'`));});
+test('bundled HTML is self contained',()=>{assert.match(bundled,/<style id="athar-bundle">/);assert.ok(bundled.includes('window.AtharStudio'));assert.doesNotMatch(bundled,/src="\.\/src\/app\.js"|href="\.\/src\/styles\.css"/);});
+test('slide engine and export code available',()=>{assert.ok(css.includes('.art-slide'));assert.ok(src.includes('function buildPresentationHTML'));assert.ok(src.includes('renderSlide(s,p'))});
+test('supports safe text rendering and image MIME validation',()=>{assert.ok(src.includes('&#39;'));assert.ok(src.includes('image\\/(png|jpeg|webp|gif)'));});

@@ -1,0 +1,86 @@
+import {useRef,useState,type PointerEvent as ReactPointerEvent,type DragEvent} from 'react';
+import {Maximize2,RotateCw} from 'lucide-react';
+import {CANVAS_HEIGHT,CANVAS_WIDTH,type ImageElement,type Slide,type SlideElement,type Theme} from '../domain/types';
+import {uid} from '../domain/factories';
+import {imageFileToDataUrl} from '../utils/files';
+import {ElementContent} from './ElementContent';
+
+type Patch = Partial<SlideElement>;
+
+interface Props {
+  slide:Slide;
+  theme:Theme;
+  selectedId:string|null;
+  zoom:number;
+  onSelect:(id:string|null)=>void;
+  onChange:(id:string,patch:Patch)=>void;
+  onAddImage:(element:ImageElement)=>void;
+  onError:(message:string)=>void;
+}
+
+type Gesture = {kind:'move'|'resize'|'rotate';id:string;startX:number;startY:number;original:SlideElement;node:HTMLElement};
+
+export function SlideCanvas({slide,theme,selectedId,zoom,onSelect,onChange,onAddImage,onError}:Props){
+  const stageRef=useRef<HTMLDivElement>(null);
+  const [dragging,setDragging]=useState(false);
+
+  const startGesture=(event:ReactPointerEvent,element:SlideElement,kind:Gesture['kind'])=>{
+    if(element.locked)return;
+    event.preventDefault();event.stopPropagation();onSelect(element.id);
+    const node=(event.currentTarget.closest('.canvas-element')??event.currentTarget) as HTMLElement;
+    const gesture:Gesture={kind,id:element.id,startX:event.clientX,startY:event.clientY,original:structuredClone(element),node};
+    const move=(e:PointerEvent)=>{
+      const rect=stageRef.current?.getBoundingClientRect();if(!rect)return;
+      const dx=(e.clientX-gesture.startX)*CANVAS_WIDTH/rect.width;
+      const dy=(e.clientY-gesture.startY)*CANVAS_HEIGHT/rect.height;
+      if(kind==='move'){
+        const x=Math.round(gesture.original.x+dx),y=Math.round(gesture.original.y+dy);
+        gesture.node.style.left=`${x/CANVAS_WIDTH*100}%`;gesture.node.style.top=`${y/CANVAS_HEIGHT*100}%`;
+      }else if(kind==='resize'){
+        const width=Math.max(40,Math.round(gesture.original.width+dx));const height=Math.max(30,Math.round(gesture.original.height+dy));
+        gesture.node.style.width=`${width/CANVAS_WIDTH*100}%`;gesture.node.style.height=`${height/CANVAS_HEIGHT*100}%`;
+      }else{
+        const box=gesture.node.getBoundingClientRect();const cx=box.left+box.width/2,cy=box.top+box.height/2;
+        const rotation=Math.round(Math.atan2(e.clientY-cy,e.clientX-cx)*180/Math.PI+90);
+        gesture.node.style.transform=`rotate(${rotation}deg)`;
+      }
+    };
+    const end=(e:PointerEvent)=>{
+      const rect=stageRef.current?.getBoundingClientRect();
+      if(rect){const dx=(e.clientX-gesture.startX)*CANVAS_WIDTH/rect.width,dy=(e.clientY-gesture.startY)*CANVAS_HEIGHT/rect.height;
+        if(kind==='move')onChange(element.id,{x:Math.round(gesture.original.x+dx),y:Math.round(gesture.original.y+dy)} as Patch);
+        else if(kind==='resize')onChange(element.id,{width:Math.max(40,Math.round(gesture.original.width+dx)),height:Math.max(30,Math.round(gesture.original.height+dy))} as Patch);
+        else {const box=gesture.node.getBoundingClientRect(),cx=box.left+box.width/2,cy=box.top+box.height/2;onChange(element.id,{rotation:Math.round(Math.atan2(e.clientY-cy,e.clientX-cx)*180/Math.PI+90)} as Patch);}
+      }
+      window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',end);
+    };
+    window.addEventListener('pointermove',move);window.addEventListener('pointerup',end,{once:true});
+  };
+
+  const addDroppedImage=async(file:File,clientX:number,clientY:number)=>{
+    try{
+      const src=await imageFileToDataUrl(file);const rect=stageRef.current?.getBoundingClientRect();if(!rect)return;
+      const x=Math.max(0,Math.min(CANVAS_WIDTH-500,(clientX-rect.left)*CANVAS_WIDTH/rect.width-250));
+      const y=Math.max(0,Math.min(CANVAS_HEIGHT-320,(clientY-rect.top)*CANVAS_HEIGHT/rect.height-160));
+      onAddImage({id:uid('image'),kind:'image',name:file.name,x,y,width:500,height:320,rotation:0,opacity:1,locked:false,hidden:false,src,alt:file.name,fit:'cover',borderRadius:theme.radius,borderColor:'transparent',borderWidth:0,shadow:16,filter:'none'});
+    }catch(error){onError(error instanceof Error?error.message:'تعذر إضافة الصورة');}
+  };
+  const onDrop=(event:DragEvent)=>{event.preventDefault();setDragging(false);const file=[...event.dataTransfer.files].find((item)=>item.type.startsWith('image/'));if(file)void addDroppedImage(file,event.clientX,event.clientY);else onError('أفلت ملف صورة مدعومًا داخل الشريحة');};
+
+  return <div className="canvas-viewport" style={{width:CANVAS_WIDTH*zoom/100,height:CANVAS_HEIGHT*zoom/100}}>
+    <div className={`canvas-frame ${dragging?'drop-active':''}`} ref={stageRef} onPointerDown={()=>onSelect(null)} onDragOver={(event)=>{event.preventDefault();setDragging(true)}} onDragLeave={()=>setDragging(false)} onDrop={onDrop}
+      style={{background:slide.backgroundImage?`linear-gradient(#0003,#0003),url(${slide.backgroundImage}) center/cover`:slide.background,transform:`scale(${zoom/100})`}}>
+      {slide.elements.map((element)=>!element.hidden&&<div key={element.id} className={`canvas-element ${selectedId===element.id?'selected':''} ${element.locked?'locked':''}`}
+        style={{left:`${element.x/CANVAS_WIDTH*100}%`,top:`${element.y/CANVAS_HEIGHT*100}%`,width:`${element.width/CANVAS_WIDTH*100}%`,height:`${element.height/CANVAS_HEIGHT*100}%`,transform:`rotate(${element.rotation}deg)`,opacity:element.opacity,zIndex:slide.elements.indexOf(element)+1}}
+        onPointerDown={(event)=>startGesture(event,element,'move')} onDoubleClick={(event)=>{event.stopPropagation();onSelect(element.id)}}>
+        <ElementContent element={element} theme={theme}/>
+        {selectedId===element.id&&!element.locked&&<>
+          <button className="resize-handle" aria-label="تغيير الحجم" onPointerDown={(event)=>startGesture(event,element,'resize')}><Maximize2/></button>
+          <button className="rotate-handle" aria-label="تدوير" title="اسحب للتدوير · نقرتان لإعادة الدوران إلى صفر" onPointerDown={(event)=>startGesture(event,element,'rotate')} onDoubleClick={(event)=>{event.preventDefault();event.stopPropagation();onChange(element.id,{rotation:0} as Patch)}}><RotateCw/></button>
+        </>}
+      </div>)}
+      {dragging&&<div className="drop-overlay">أفلت الصورة هنا</div>}
+    </div>
+  </div>;
+}
+
