@@ -52,7 +52,9 @@ export const loadProject = async (id:string):Promise<Project|null> => {
       request.onerror=()=>reject(request.error);
     });
     db.close();
-    return value?normalizeProject(value):null;
+    const stored=value?normalizeProject(value):null;
+    const fallback=fallbackLoad().find((item)=>item.id===id);
+    return fallback&&(!stored||fallback.updatedAt>stored.updatedAt)?fallback:stored;
   } catch { return fallbackLoad().find((item)=>item.id===id)??null; }
 };
 
@@ -67,7 +69,9 @@ export const listProjects = async ():Promise<StoredProjectSummary[]> => {
       request.onerror=()=>reject(request.error);
     });
     db.close();
-    projects=values.map(normalizeProject);
+    const combined=new Map(values.map(normalizeProject).map((item)=>[item.id,item]));
+    for(const item of fallbackLoad())if(!combined.has(item.id)||item.updatedAt>combined.get(item.id)!.updatedAt)combined.set(item.id,item);
+    projects=[...combined.values()];
   } catch { projects=fallbackLoad(); }
   return projects.sort((a,b)=>b.updatedAt-a.updatedAt).map((project)=>({id:project.id,title:project.title,updatedAt:project.updatedAt,slideCount:project.slides.length,themeId:project.themeId}));
 };
@@ -82,9 +86,17 @@ export const deleteProject = async (id:string):Promise<void> => {
       tx.onerror=()=>reject(tx.error);
     });
     db.close();
+    localStorage.setItem(FALLBACK_KEY,JSON.stringify(fallbackLoad().filter((item)=>item.id!==id)));
   } catch {
     localStorage.setItem(FALLBACK_KEY,JSON.stringify(fallbackLoad().filter((item)=>item.id!==id)));
   }
+};
+
+export const exportAllProjects = async ():Promise<Project[]> => {
+  const summaries=await listProjects();
+  const projects=await Promise.all(summaries.map(({id})=>loadProject(id)));
+  if(projects.some((project)=>!project))throw new Error('تعذر قراءة أحد المشاريع؛ لم تُنشأ النسخة الاحتياطية');
+  return projects as Project[];
 };
 
 export const duplicateStoredProject = async (project:Project):Promise<Project> => {

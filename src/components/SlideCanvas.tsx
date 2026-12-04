@@ -29,15 +29,17 @@ export function SlideCanvas({slide,theme,selectedId,zoom,onSelect,onChange,onAdd
     event.preventDefault();event.stopPropagation();onSelect(element.id);
     const node=(event.currentTarget.closest('.canvas-element')??event.currentTarget) as HTMLElement;
     const gesture:Gesture={kind,id:element.id,startX:event.clientX,startY:event.clientY,original:structuredClone(element),node};
+    const position=(dx:number,dy:number)=>{const x=Math.round(gesture.original.x+dx),y=Math.round(gesture.original.y+dy);const candidatesX=[0,CANVAS_WIDTH/2,CANVAS_WIDTH,...slide.elements.filter((e)=>e.id!==element.id&&!e.hidden).flatMap((e)=>[e.x,e.x+e.width/2,e.x+e.width])];const candidatesY=[0,CANVAS_HEIGHT/2,CANVAS_HEIGHT,...slide.elements.filter((e)=>e.id!==element.id&&!e.hidden).flatMap((e)=>[e.y,e.y+e.height/2,e.y+e.height])];let bestX=9,bestY=9,offsetX=0,offsetY=0;for(const p of [x,x+element.width/2,x+element.width])for(const target of candidatesX)if(Math.abs(target-p)<bestX){bestX=Math.abs(target-p);offsetX=target-p;}for(const p of [y,y+element.height/2,y+element.height])for(const target of candidatesY)if(Math.abs(target-p)<bestY){bestY=Math.abs(target-p);offsetY=target-p;}return {x:Math.round(x+offsetX),y:Math.round(y+offsetY)}};
+    const dimensions=(dx:number,dy:number,keep:boolean)=>{const width=Math.max(40,Math.round(gesture.original.width+dx));return {width,height:keep?Math.max(30,Math.round(width*gesture.original.height/gesture.original.width)):Math.max(30,Math.round(gesture.original.height+dy))}};
     const move=(e:PointerEvent)=>{
       const rect=stageRef.current?.getBoundingClientRect();if(!rect)return;
       const dx=(e.clientX-gesture.startX)*CANVAS_WIDTH/rect.width;
       const dy=(e.clientY-gesture.startY)*CANVAS_HEIGHT/rect.height;
       if(kind==='move'){
-        const x=Math.round(gesture.original.x+dx),y=Math.round(gesture.original.y+dy);
+        const {x,y}=position(dx,dy);
         gesture.node.style.left=`${x/CANVAS_WIDTH*100}%`;gesture.node.style.top=`${y/CANVAS_HEIGHT*100}%`;
       }else if(kind==='resize'){
-        const width=Math.max(40,Math.round(gesture.original.width+dx));const height=Math.max(30,Math.round(gesture.original.height+dy));
+        const {width,height}=dimensions(dx,dy,e.shiftKey);
         gesture.node.style.width=`${width/CANVAS_WIDTH*100}%`;gesture.node.style.height=`${height/CANVAS_HEIGHT*100}%`;
       }else{
         const box=gesture.node.getBoundingClientRect();const cx=box.left+box.width/2,cy=box.top+box.height/2;
@@ -48,8 +50,8 @@ export function SlideCanvas({slide,theme,selectedId,zoom,onSelect,onChange,onAdd
     const end=(e:PointerEvent)=>{
       const rect=stageRef.current?.getBoundingClientRect();
       if(rect){const dx=(e.clientX-gesture.startX)*CANVAS_WIDTH/rect.width,dy=(e.clientY-gesture.startY)*CANVAS_HEIGHT/rect.height;
-        if(kind==='move')onChange(element.id,{x:Math.round(gesture.original.x+dx),y:Math.round(gesture.original.y+dy)} as Patch);
-        else if(kind==='resize')onChange(element.id,{width:Math.max(40,Math.round(gesture.original.width+dx)),height:Math.max(30,Math.round(gesture.original.height+dy))} as Patch);
+        if(kind==='move')onChange(element.id,position(dx,dy) as Patch);
+        else if(kind==='resize')onChange(element.id,dimensions(dx,dy,e.shiftKey) as Patch);
         else {const box=gesture.node.getBoundingClientRect(),cx=box.left+box.width/2,cy=box.top+box.height/2;onChange(element.id,{rotation:Math.round(Math.atan2(e.clientY-cy,e.clientX-cx)*180/Math.PI+90)} as Patch);}
       }
       window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',end);
