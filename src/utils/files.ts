@@ -36,3 +36,9 @@ export const imageFileToDataUrl = async (file:File):Promise<string> => {
   return canvas.toDataURL(file.type==='image/png'?'image/png':'image/webp',.88);
 };
 
+export const mediaFileToDataUrl=async(file:File):Promise<string>=>{
+  if(!/^(audio\/(mpeg|ogg|wav|x-wav)|video\/(mp4|webm))$/i.test(file.type))throw new Error('صيغة الصوت أو الفيديو غير مدعومة');
+  if(file.size>25*1024*1024)throw new Error('حجم الوسيط يتجاوز 25MB؛ استخدم ملفًا مضغوطًا أصغر');
+  return new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(reader.error);reader.readAsDataURL(file)});
+};
+

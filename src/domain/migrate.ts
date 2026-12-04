@@ -11,7 +11,7 @@ const sanitizeDataImage = (value: unknown) =>
 
 const sanitizeElement = (value: unknown): SlideElement | null => {
   if (!isRecord(value) || typeof value.kind !== 'string') return null;
-  const allowed = ['text','image','shape','timeline','comparison','pyramid','stats','quote','quiz'];
+  const allowed = ['text','image','shape','timeline','comparison','pyramid','stats','quote','quiz','table','media','chart','map'];
   if (!allowed.includes(value.kind)) return null;
   const copy = structuredClone(value) as unknown as SlideElement;
   copy.id = safeString(copy.id, uid(copy.kind), 120);
@@ -24,7 +24,37 @@ const sanitizeElement = (value: unknown): SlideElement | null => {
   copy.opacity = Math.max(0, Math.min(1, Number(copy.opacity) || 1));
   copy.locked = Boolean(copy.locked);
   copy.hidden = Boolean(copy.hidden);
+  copy.reveal = Boolean(copy.reveal);
   if (copy.kind === 'image') copy.src = sanitizeDataImage(copy.src);
+  if (copy.kind === 'media') copy.src=typeof copy.src==='string'&&/^data:(audio\/(mpeg|ogg|wav|x-wav)|video\/(mp4|webm));base64,/i.test(copy.src)?copy.src:'';
+  if(copy.kind==='quiz'){
+    copy.mode=['single','multi','true-false','order','match','fill','reveal'].includes(String(copy.mode))?copy.mode:'single';
+    copy.question=safeString(copy.question,'سؤال',2000);
+    copy.options=(Array.isArray(copy.options)?copy.options:[]).slice(0,12).map((option)=>({id:safeString(option?.id,uid('option'),120),text:safeString(option?.text,'',1000),match:safeString(option?.match,'',1000)}));
+    copy.correctIndex=Math.max(0,Math.min(copy.options.length-1,Number(copy.correctIndex)||0));
+    copy.correctIndices=Array.isArray(copy.correctIndices)?copy.correctIndices.filter((item)=>Number.isInteger(item)&&item>=0&&item<copy.options.length):[copy.correctIndex];
+    copy.answerText=safeString(copy.answerText,'',1000);
+    copy.explanation=safeString(copy.explanation,'',2000);
+  }
+  if(copy.kind==='chart'){
+    copy.title=safeString(copy.title,'مخطط',200);
+    copy.chartType=['bar','line','pie'].includes(copy.chartType)?copy.chartType:'bar';
+    copy.items=(Array.isArray(copy.items)?copy.items:[]).slice(0,12).map((item)=>({id:safeString(item?.id,uid('data'),120),label:safeString(item?.label,'',120),value:Math.max(0,Math.min(1_000_000,Number(item?.value)||0)),color:safeString(item?.color,'#8b7cff',30)}));
+  }
+  if(copy.kind==='map'){
+    copy.title=safeString(copy.title,'فكرة رئيسة',200);
+    copy.mapType=copy.mapType==='tree'?'tree':'mindmap';
+    copy.nodes=(Array.isArray(copy.nodes)?copy.nodes:[]).slice(0,20).map((node)=>({id:safeString(node?.id,uid('node'),120),parentId:typeof node?.parentId==='string'?node.parentId:null,label:safeString(node?.label,'',200),color:safeString(node?.color,'#8b7cff',30)}));
+  }
+  if (copy.kind === 'table') {
+    const cells=Array.isArray(copy.cells)?copy.cells:[];
+    copy.cells=cells.slice(0,30).map((row)=>Array.isArray(row)?row.slice(0,12).map((cell)=>safeString(cell,'',2000)):[]);
+    if(!copy.cells.length||!copy.cells[0].length)copy.cells=[['عنوان','عنوان'],['محتوى','محتوى']];
+    const count=Math.max(...copy.cells.map((row)=>row.length));
+    copy.cells=copy.cells.map((row)=>Array.from({length:count},(_,i)=>row[i]??''));
+    copy.fontSize=Math.max(14,Math.min(100,Number(copy.fontSize)||30));
+    copy.header=Boolean(copy.header);
+  }
   return copy;
 };
 
@@ -48,7 +78,7 @@ export const normalizeProject = (raw: unknown): Project => {
         notes:safeString(slide.notes,'',20_000),
         transition:['fade','slide','zoom','none'].includes(String(slide.transition)) ? slide.transition as 'fade'|'slide'|'zoom'|'none' : 'fade',
       })),
-      customTemplates:[],
+      customTemplates:Array.isArray(raw.customTemplates)?raw.customTemplates.slice(0,100).filter(isRecord).map((template)=>({id:safeString(template.id,uid('template'),120),name:safeString(template.name,'قالب خاص',160),createdAt:Number(template.createdAt)||Date.now(),slide:{...blankSlide(getTheme(seed),safeString(isRecord(template.slide)?template.slide.name:'','قالب',160)),elements:isRecord(template.slide)&&Array.isArray(template.slide.elements)?template.slide.elements.slice(0,500).map(sanitizeElement).filter((item):item is SlideElement=>Boolean(item)):[]}})):[],
     };
     if (!project.slides.length) project.slides = seed.slides;
     if (isRecord(raw.customTheme)) project.customTheme = raw.customTheme as unknown as Project['customTheme'];

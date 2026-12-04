@@ -5,10 +5,12 @@ import {normalizeProject} from '../src/domain/migrate';
 import {moveById} from '../src/domain/operations';
 import {SLIDE_TEMPLATES} from '../src/domain/templates';
 import {buildStandaloneHtml} from '../src/export/standalone';
+import readyUmarLesson from '../src/data/umar-ready.json';
 
 describe('نموذج المشروع',()=>{
-  it('يوفر عشر هويات وأحد عشر قالب شريحة',()=>{
-    expect(THEMES).toHaveLength(10);
+  it('يوفر إحدى عشرة هوية وأحد عشر قالب شريحة',()=>{
+    expect(THEMES).toHaveLength(11);
+    expect(THEMES[0].id).toBe('athar-heritage');
     expect(SLIDE_TEMPLATES).toHaveLength(11);
   });
   it('ينشئ مشروعًا سليمًا وعناصر مخطط قابلة للتحرير',()=>{
@@ -55,6 +57,14 @@ describe('التوافق والتصدير',()=>{
     expect(html).toContain('data-quiz-option');
     expect(html).toContain('data-correct="1"');
     expect(html).toContain('إجابة صحيحة');
+  });
+  it('يوفر درس عمر جاهزًا داخل التطبيق بصوره وأسئلته ومراجعه',()=>{
+    const lesson=normalizeProject(readyUmarLesson);
+    expect(lesson.slides).toHaveLength(20);
+    expect(lesson.themeId).toBe('athar-heritage');
+    expect(lesson.slides.some((slide)=>slide.elements.some((item)=>item.kind==='image'&&item.src.startsWith('data:image/')))).toBe(true);
+    expect(lesson.slides.some((slide)=>slide.elements.some((item)=>item.kind==='quiz'))).toBe(true);
+    expect(lesson.slides.some((slide)=>slide.name.includes('المراجع'))).toBe(true);
   });
 });
 

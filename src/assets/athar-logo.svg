@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 132" role="img" aria-labelledby="title">
+  <title id="title">أَثَر — استوديو العروض العربي</title>
+  <rect x="388" y="3" width="122" height="122" rx="28" fill="#08252D"/>
+  <path d="M407 96c17 18 58 26 82 0M410 35c14-18 61-22 79 0" fill="none" stroke="#E5BF7D" stroke-width="2.5" opacity=".55" stroke-linecap="round"/>
+  <path d="M422 69c0-23 13-38 31-38 16 0 27 9 28 24" fill="none" stroke="#E5BF7D" stroke-width="3" opacity=".28" stroke-linecap="round"/>
+  <path d="M466 47v35c0 12-6 18-18 18h-21" fill="none" stroke="#E5BF7D" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M445 41c3-6 8-7 12-3 3 3 6 3 10 0m-25 9h29" fill="none" stroke="#E5BF7D" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="414" cy="61" r="3" fill="#9BC5B7"/><circle cx="415" cy="49" r="2" fill="#9BC5B7"/>
+  <text x="355" y="83" direction="rtl" text-anchor="start" font-family="Noto Sans Arabic,Tahoma,Arial,sans-serif" font-size="74" font-weight="800" fill="#08252D">أَثَر</text>
+  <text x="352" y="112" direction="rtl" text-anchor="start" font-family="Noto Sans Arabic,Tahoma,Arial,sans-serif" font-size="18" font-weight="700" letter-spacing="1" fill="#B48D57">STUDIO PRO</text>
+</svg>

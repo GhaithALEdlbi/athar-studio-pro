@@ -1,19 +1,19 @@
 import {useRef,useState} from 'react';
 import {Box,ChevronDown,ChevronUp,CircleHelp,Copy,Eye,EyeOff,FilePlus2,GripVertical,ImagePlus,Layers3,LayoutTemplate,Lock,LockOpen,PanelRight,Plus,Quote,Shapes,Trash2,Type} from 'lucide-react';
-import type {ImageElement,Project,ShapeType,Slide,SlideElement,Theme} from '../domain/types';
-import {comparisonElement,pyramidElement,quizElement,quoteElement,shapeElement,statsElement,textElement,timelineElement,uid} from '../domain/factories';
+import type {ImageElement,MediaElement,Project,ShapeType,Slide,SlideElement,Theme} from '../domain/types';
+import {chartElement,comparisonElement,mapElement,pyramidElement,quizElement,quoteElement,shapeElement,statsElement,tableElement,textElement,timelineElement,uid} from '../domain/factories';
 import {SLIDE_TEMPLATES} from '../domain/templates';
-import {imageFileToDataUrl} from '../utils/files';
+import {imageFileToDataUrl,mediaFileToDataUrl} from '../utils/files';
 import {ElementContent} from './ElementContent';
 
 type Tab='slides'|'insert'|'templates'|'layers';
 
 interface Props {
   mobileOpen?:boolean;
-  project:Project;slide:Slide;theme:Theme;selectedId:string|null;
+  project:Project;slide:Slide;theme:Theme;selectedId:string|null;selectedIds:string[];
   onSelectSlide:(id:string)=>void;onAddSlide:(slide:Slide)=>void;onDuplicateSlide:(id:string)=>void;onDeleteSlide:(id:string)=>void;onReorderSlide:(id:string,direction:-1|1)=>void;onMoveSlide:(id:string,targetId:string)=>void;
-  onSelectElement:(id:string|null)=>void;onAddElement:(element:SlideElement)=>void;onPatchElement:(id:string,patch:Partial<SlideElement>)=>void;onDeleteElement:(id:string)=>void;onDuplicateElement:(id:string)=>void;onReorderElement:(id:string,direction:-1|1)=>void;
-  onApplyTheme:(theme:Theme)=>void;onSaveTemplate:()=>void;onUseCustomTemplate:(id:string)=>void;onError:(message:string)=>void;
+  onSelectElement:(id:string|null)=>void;onToggleElement:(id:string)=>void;onAddElement:(element:SlideElement)=>void;onPatchElement:(id:string,patch:Partial<SlideElement>)=>void;onDeleteElement:(id:string)=>void;onDuplicateElement:(id:string)=>void;onReorderElement:(id:string,direction:-1|1)=>void;
+  onApplyTheme:(theme:Theme)=>void;onSaveTemplate:()=>void;onUseCustomTemplate:(id:string)=>void;onExportTemplates:()=>void;onImportTemplates:(file:File)=>void;onError:(message:string)=>void;
 }
 
 const shapeTypes:{id:ShapeType;label:string}[]=[{id:'rectangle',label:'مستطيل'},{id:'circle',label:'دائرة'},{id:'triangle',label:'مثلث'},{id:'diamond',label:'معيّن'},{id:'line',label:'خط'},{id:'arrow',label:'سهم'},{id:'star',label:'نجمة'}];
@@ -27,8 +27,12 @@ export function EditorSidebar(props:Props){
   const [draggedSlideId,setDraggedSlideId]=useState<string|null>(null);
   const [dragOverSlideId,setDragOverSlideId]=useState<string|null>(null);
   const imageInput=useRef<HTMLInputElement>(null);
+  const mediaInput=useRef<HTMLInputElement>(null);
+  const templateInput=useRef<HTMLInputElement>(null);
   const addImage=async(file?:File)=>{if(!file)return;try{const src=await imageFileToDataUrl(file);const element:ImageElement={id:uid('image'),kind:'image',name:file.name,x:450,y:210,width:700,height:470,rotation:0,opacity:1,locked:false,hidden:false,src,alt:file.name,fit:'cover',borderRadius:props.theme.radius,borderColor:'transparent',borderWidth:0,shadow:18,filter:'none'};props.onAddElement(element);}catch(error){props.onError(error instanceof Error?error.message:'تعذر إضافة الصورة');}};
-  const addSpecial=(kind:'timeline'|'comparison'|'pyramid'|'stats'|'quote'|'quiz')=>props.onAddElement(({timeline:timelineElement,comparison:comparisonElement,pyramid:pyramidElement,stats:statsElement,quote:quoteElement,quiz:quizElement}[kind])(props.theme));
+  const addMedia=async(file?:File)=>{if(!file)return;try{const src=await mediaFileToDataUrl(file);const mediaType:MediaElement['mediaType']=file.type.startsWith('video/')?'video':'audio';props.onAddElement({id:uid('media'),kind:'media',name:file.name,x:330,y:230,width:940,height:mediaType==='video'?530:210,rotation:0,opacity:1,locked:false,hidden:false,mediaType,src,fileName:file.name,loop:false,muted:false})}catch(error){props.onError(error instanceof Error?error.message:'تعذر إضافة الوسيط')}};
+  const assets=[...new Map(props.project.slides.flatMap((slide)=>slide.elements).filter((item):item is ImageElement|MediaElement=>item.kind==='image'||item.kind==='media').filter((item)=>item.src).map((item)=>[item.src,item])).values()].slice(0,100);
+  const addSpecial=(kind:'timeline'|'comparison'|'pyramid'|'stats'|'quote'|'quiz'|'table'|'chart'|'map')=>props.onAddElement(({timeline:timelineElement,comparison:comparisonElement,pyramid:pyramidElement,stats:statsElement,quote:quoteElement,quiz:quizElement,table:tableElement,chart:chartElement,map:mapElement}[kind])(props.theme));
   return <aside className={`editor-sidebar ${props.mobileOpen?'mobile-open':''}`}>
     <nav className="sidebar-tabs">
       <button className={tab==='slides'?'active':''} onClick={()=>setTab('slides')}><PanelRight/>الشرائح</button>
@@ -49,23 +53,29 @@ export function EditorSidebar(props:Props){
         <section className="insert-section"><h3>أساسي</h3><div className="insert-grid">
           <button onClick={()=>props.onAddElement(textElement(props.theme))}><Type/><span>نص</span></button>
           <button onClick={()=>imageInput.current?.click()}><ImagePlus/><span>صورة</span></button>
+          <button onClick={()=>mediaInput.current?.click()}><span className="insert-symbol">▶</span><span>صوت/فيديو</span></button>
           <button onClick={()=>addSpecial('quote')}><Quote/><span>اقتباس</span></button>
           <button onClick={()=>props.onAddElement(shapeElement(props.theme))}><Box/><span>شكل</span></button>
-        </div><input ref={imageInput} hidden type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={(e)=>void addImage(e.target.files?.[0])}/></section>
+        </div><input ref={imageInput} hidden type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={(e)=>{void addImage(e.target.files?.[0]);e.target.value=''}}/><input ref={mediaInput} hidden type="file" accept="audio/mpeg,audio/ogg,audio/wav,video/mp4,video/webm" onChange={(e)=>{void addMedia(e.target.files?.[0]);e.target.value=''}}/></section>
         <section className="insert-section"><h3>مخططات ذكية</h3><div className="insert-grid special">
           <button onClick={()=>addSpecial('timeline')}><span className="insert-symbol">↝</span><span>خط زمني</span></button>
           <button onClick={()=>addSpecial('comparison')}><span className="insert-symbol">⇄</span><span>مقارنة</span></button>
           <button onClick={()=>addSpecial('pyramid')}><span className="insert-symbol">△</span><span>هرم</span></button>
           <button onClick={()=>addSpecial('stats')}><span className="insert-symbol">↗</span><span>إحصائيات</span></button>
+          <button onClick={()=>addSpecial('table')}><span className="insert-symbol">▦</span><span>جدول</span></button>
+          <button onClick={()=>addSpecial('chart')}><span className="insert-symbol">▥</span><span>مخطط بيانات</span></button>
+          <button onClick={()=>addSpecial('map')}><span className="insert-symbol">◉</span><span>خريطة/شجرة</span></button>
           <button onClick={()=>addSpecial('quiz')}><CircleHelp/><span>سؤال تفاعلي</span></button>
         </div></section>
         <section className="insert-section"><h3>أشكال هندسية</h3><div className="shape-grid">{shapeTypes.map((shape)=><button key={shape.id} onClick={()=>props.onAddElement(shapeElement(props.theme,shape.id))}><span className={`shape-icon ${shape.id}`}></span>{shape.label}</button>)}</div></section>
+        {!!assets.length&&<section className="insert-section"><h3>مكتبة ملفات هذا المشروع</h3><p className="section-help">اضغط على صورة أو وسيط سبق استخدامه لإضافته من جديد.</p><div className="asset-list">{assets.map((asset)=><button key={asset.id} title={asset.name} onClick={()=>props.onAddElement({...structuredClone(asset),id:uid(asset.kind),x:300,y:230,locked:false,hidden:false})}>{asset.kind==='image'?<img src={asset.src} alt=""/>:<span>▶</span>}<small>{asset.name}</small></button>)}</div></section>}
         <div className="drop-tip"><ImagePlus/><div><strong>السحب والإفلات</strong><span>يمكنك سحب أي صورة من جهازك وإفلاتها مباشرة داخل الشريحة.</span></div></div>
       </>}
       {tab==='templates'&&<>
         <div className="panel-heading"><div><small>ابدأ أسرع</small><h2>قوالب الشرائح</h2></div></div>
         <div className="template-list">{SLIDE_TEMPLATES.map((template)=><button key={template.id} onClick={()=>props.onAddSlide(template.create(props.theme))}><span className="template-preview"><Shapes/></span><strong>{template.name}</strong><small>{template.category}</small></button>)}</div>
         <button className="wide-action" onClick={props.onSaveTemplate}><LayoutTemplate/>حفظ الشريحة كقالب خاص</button>
+        <button className="wide-action" onClick={props.onExportTemplates}><LayoutTemplate/>تصدير قوالبي</button><button className="wide-action" onClick={()=>templateInput.current?.click()}><LayoutTemplate/>استيراد قوالب</button><input ref={templateInput} hidden type="file" accept=".json,application/json" onChange={(e)=>{const file=e.target.files?.[0];if(file)props.onImportTemplates(file);e.target.value=''}}/>
         {!!props.project.customTemplates.length&&<section className="custom-templates"><h3>قوالبي</h3>{props.project.customTemplates.map((template)=><button key={template.id} onClick={()=>props.onUseCustomTemplate(template.id)}>{template.name}</button>)}</section>}
         <div className="panel-heading theme-heading"><div><small>الهوية البصرية</small><h2>تصاميم جاهزة</h2></div></div>
         <div className="theme-list">{(awaitThemes()).map((theme)=><button key={theme.id} className={props.project.themeId===theme.id&&!props.project.customTheme?'active':''} onClick={()=>props.onApplyTheme(theme)}><span className="theme-swatch" style={{background:theme.background}}><i style={{background:theme.accent}}/><i style={{background:theme.accent2}}/></span><span><strong>{theme.name}</strong><small>{theme.description}</small></span></button>)}</div>
@@ -74,7 +84,7 @@ export function EditorSidebar(props:Props){
         <div className="panel-heading"><div><small>{props.slide.elements.length} عناصر</small><h2>طبقات الشريحة</h2></div></div>
         <div className="layers-list">{[...props.slide.elements].reverse().map((element,reverseIndex)=>{
           const index=props.slide.elements.length-1-reverseIndex;
-          return <div key={element.id} className={props.selectedId===element.id?'active':''} onClick={()=>props.onSelectElement(element.id)}><span className="layer-kind">{element.kind==='text'?<Type/>:element.kind==='image'?<ImagePlus/>:element.kind==='shape'?<Shapes/>:<LayoutTemplate/>}</span><strong>{element.name}</strong><button onClick={(e)=>{e.stopPropagation();props.onPatchElement(element.id,{hidden:!element.hidden} as Partial<SlideElement>)}}>{element.hidden?<EyeOff/>:<Eye/>}</button><button onClick={(e)=>{e.stopPropagation();props.onPatchElement(element.id,{locked:!element.locked} as Partial<SlideElement>)}}>{element.locked?<Lock/>:<LockOpen/>}</button><button onClick={(e)=>{e.stopPropagation();props.onReorderElement(element.id,1)}} disabled={index===props.slide.elements.length-1}><ChevronUp/></button><button onClick={(e)=>{e.stopPropagation();props.onReorderElement(element.id,-1)}} disabled={!index}><ChevronDown/></button></div>;
+          return <div key={element.id} className={props.selectedIds.includes(element.id)?'active':''} onClick={(event)=>event.shiftKey?props.onToggleElement(element.id):props.onSelectElement(element.id)}><span className="layer-kind">{element.kind==='text'?<Type/>:element.kind==='image'?<ImagePlus/>:element.kind==='shape'?<Shapes/>:<LayoutTemplate/>}</span><strong>{element.name}</strong><button onClick={(e)=>{e.stopPropagation();props.onPatchElement(element.id,{hidden:!element.hidden} as Partial<SlideElement>)}}>{element.hidden?<EyeOff/>:<Eye/>}</button><button onClick={(e)=>{e.stopPropagation();props.onPatchElement(element.id,{locked:!element.locked} as Partial<SlideElement>)}}>{element.locked?<Lock/>:<LockOpen/>}</button><button onClick={(e)=>{e.stopPropagation();props.onReorderElement(element.id,1)}} disabled={index===props.slide.elements.length-1}><ChevronUp/></button><button onClick={(e)=>{e.stopPropagation();props.onReorderElement(element.id,-1)}} disabled={!index}><ChevronDown/></button></div>;
         })}</div>
         {props.selectedId&&<div className="layer-footer"><button onClick={()=>props.onDuplicateElement(props.selectedId!)}><Copy/>نسخ</button><button className="danger" onClick={()=>props.onDeleteElement(props.selectedId!)}><Trash2/>حذف</button></div>}
       </>}

@@ -10,7 +10,11 @@ export type ElementKind =
   | 'pyramid'
   | 'stats'
   | 'quote'
-  | 'quiz';
+  | 'quiz'
+  | 'table'
+  | 'media'
+  | 'chart'
+  | 'map';
 
 export interface Theme {
   id: string;
@@ -39,6 +43,8 @@ export interface ElementBase {
   opacity: number;
   locked: boolean;
   hidden: boolean;
+  reveal?: boolean;
+  groupId?: string;
 }
 
 export interface TextElement extends ElementBase {
@@ -146,14 +152,55 @@ export interface QuoteElement extends ElementBase {
   fontSize: number;
 }
 
-export interface QuizOption {id:string;text:string;}
+export interface QuizOption {id:string;text:string;match?:string;}
 export interface QuizElement extends ElementBase {
   kind:'quiz';
+  mode?:'single'|'multi'|'true-false'|'order'|'match'|'fill'|'reveal';
   question:string;
   options:QuizOption[];
   correctIndex:number;
+  correctIndices?:number[];
+  answerText?:string;
   explanation:string;
   accent:string;
+  textColor:string;
+}
+
+export interface TableElement extends ElementBase {
+  kind:'table';
+  cells:string[][];
+  header:boolean;
+  textColor:string;
+  headerColor:string;
+  cellColor:string;
+  borderColor:string;
+  fontSize:number;
+}
+
+export interface MediaElement extends ElementBase {
+  kind:'media';
+  mediaType:'audio'|'video';
+  src:string;
+  fileName:string;
+  loop:boolean;
+  muted:boolean;
+}
+
+export interface ChartItem {id:string;label:string;value:number;color:string}
+export interface ChartElement extends ElementBase {
+  kind:'chart';
+  title:string;
+  chartType:'bar'|'line'|'pie';
+  items:ChartItem[];
+  textColor:string;
+}
+
+export interface MapNode {id:string;parentId:string|null;label:string;color:string}
+export interface MapElement extends ElementBase {
+  kind:'map';
+  title:string;
+  mapType:'mindmap'|'tree';
+  nodes:MapNode[];
   textColor:string;
 }
 
@@ -166,7 +213,11 @@ export type SlideElement =
   | PyramidElement
   | StatsElement
   | QuoteElement
-  | QuizElement;
+  | QuizElement
+  | TableElement
+  | MediaElement
+  | ChartElement
+  | MapElement;
 
 export interface Slide {
   id: string;

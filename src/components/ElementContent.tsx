@@ -1,5 +1,7 @@
-import {useState,type CSSProperties} from 'react';
+import {useEffect,useState,type CSSProperties} from 'react';
 import type {SlideElement, Theme} from '../domain/types';
+import {renderChartSvg} from '../domain/chart';
+import {renderMapSvg} from '../domain/map';
 
 const shapeClip:Record<string,string>={
   triangle:'polygon(50% 0,100% 100%,0 100%)',
@@ -11,6 +13,7 @@ const shapeClip:Record<string,string>={
 export function ElementContent({element,theme}:{element:SlideElement;theme:Theme}) {
   if(element.kind==='text') return <div className="text-content" style={{color:element.color,fontSize:element.fontSize,fontWeight:element.fontWeight,fontFamily:element.fontFamily,textAlign:element.align,lineHeight:element.lineHeight,letterSpacing:element.letterSpacing,background:element.background,padding:element.padding,borderRadius:element.borderRadius,whiteSpace:'pre-wrap'}}>{element.text}</div>;
   if(element.kind==='image') return element.src?<img className={`image-content filter-${element.filter}`} src={element.src} alt={element.alt} draggable={false} style={{objectFit:element.fit,borderRadius:element.borderRadius,border:`${element.borderWidth}px solid ${element.borderColor}`,boxShadow:element.shadow?`0 ${element.shadow/2}px ${element.shadow*2}px #00000035`:'none'}}/>:<div className="image-placeholder" style={{borderRadius:element.borderRadius}}><span>اسحب صورة وأفلتها هنا</span><small>PNG · JPG · WebP · GIF</small></div>;
+  if(element.kind==='media') return <div className="media-content">{element.mediaType==='video'?<video controls playsInline src={element.src} loop={element.loop} muted={element.muted}/>:<div className="audio-card"><strong>♫ {element.fileName||'ملف صوتي'}</strong><audio controls src={element.src} loop={element.loop} muted={element.muted}/></div>}</div>;
   if(element.kind==='shape') {
     const style:CSSProperties={background:element.fill,border:`${element.strokeWidth}px solid ${element.stroke}`,borderRadius:element.shape==='circle'?'50%':element.borderRadius,clipPath:shapeClip[element.shape]};
     if(element.shape==='line') style.height=Math.max(element.strokeWidth||4,4);
@@ -42,15 +45,33 @@ export function ElementContent({element,theme}:{element:SlideElement;theme:Theme
     <h3>{element.title}</h3><div className="stats-grid">{element.items.map((item)=><div key={item.id} style={{'--stat-color':item.color} as CSSProperties}><strong>{item.value}</strong><span>{item.label}</span></div>)}</div>
   </div>;
   if(element.kind==='quote') return <div className="quote-content" style={{color:element.color,borderColor:element.accent}}><span className="quote-mark" style={{color:element.accent}}>“</span><blockquote style={{fontSize:element.fontSize}}>{element.quote}</blockquote><cite>— {element.attribution}</cite></div>;
-  return <QuizContent element={element}/>;
+  if(element.kind==='table') return <div className="table-content" style={{gridTemplateColumns:`repeat(${element.cells[0]?.length||1},minmax(0,1fr))`,gridTemplateRows:`repeat(${element.cells.length},minmax(0,1fr))`,gap:2,background:element.borderColor}}>{element.cells.flatMap((row,r)=>row.map((cell,c)=><div key={`${r}-${c}`} style={{background:r===0&&element.header?element.headerColor:element.cellColor,color:element.textColor,fontSize:element.fontSize,fontWeight:r===0&&element.header?700:400}}>{cell}</div>))}</div>;
+  if(element.kind==='chart')return <div className="chart-content" dangerouslySetInnerHTML={{__html:renderChartSvg(element)}}/>;
+  if(element.kind==='map')return <div className="chart-content" dangerouslySetInnerHTML={{__html:renderMapSvg(element)}}/>;
+  if(element.kind==='quiz') return <QuizContent element={element}/>;
+  return null;
 }
 
 function QuizContent({element}:{element:Extract<SlideElement,{kind:'quiz'}>}){
+  const mode=element.mode||'single';
   const [choice,setChoice]=useState<number|null>(null);
-  return <div className="quiz-content" style={{color:element.textColor,'--quiz-accent':element.accent} as CSSProperties}>
-    <span className="quiz-label">سؤال تفاعلي</span><h3>{element.question}</h3>
-    <div className="quiz-options">{element.options.map((option,index)=><button type="button" key={option.id} className={choice===null?'':index===element.correctIndex?'correct':index===choice?'wrong':'dimmed'} onClick={(event)=>{event.stopPropagation();setChoice(index)}}><b>{['أ','ب','ج','د','هـ','و'][index]??index+1}</b><span>{option.text}</span></button>)}</div>
-    {choice!==null&&<div className={`quiz-feedback ${choice===element.correctIndex?'success':'error'}`}><strong>{choice===element.correctIndex?'إجابة صحيحة!':'ليست الإجابة الصحيحة'}</strong><span>{choice===element.correctIndex?element.explanation:'حاول مرة أخرى أو اختر إجابة مختلفة.'}</span><button type="button" onClick={(event)=>{event.stopPropagation();setChoice(null)}}>إعادة المحاولة</button></div>}
+  const [selected,setSelected]=useState<number[]>([]);
+  const [order,setOrder]=useState<number[]>(()=>element.options.map((_,i)=>i).reverse());
+  const [matches,setMatches]=useState<Record<number,string>>({});
+  const [answer,setAnswer]=useState('');
+  const [result,setResult]=useState<boolean|null>(null);
+  const [revealed,setRevealed]=useState(false);
+  useEffect(()=>{setChoice(null);setSelected([]);setOrder(element.options.map((_,i)=>i).reverse());setMatches({});setAnswer('');setResult(null);setRevealed(false)},[element.id,element.mode,element.options]);
+  const stop=(event:React.SyntheticEvent)=>event.stopPropagation();
+  const check=()=>{if(mode==='multi'){const correct=[...(element.correctIndices||[element.correctIndex])].sort((a,b)=>a-b);setResult(JSON.stringify([...selected].sort((a,b)=>a-b))===JSON.stringify(correct))}if(mode==='order')setResult(order.every((value,index)=>value===index));if(mode==='match')setResult(element.options.every((option,index)=>matches[index]===option.match));if(mode==='fill'){const normalized=(value:string)=>value.normalize('NFKC').replace(/[\u064B-\u065F]/g,'').trim().toLowerCase();setResult(Boolean(element.answerText)&&normalized(answer)===normalized(element.answerText||''))}};
+  return <div className="quiz-content" style={{color:element.textColor,'--quiz-accent':element.accent} as CSSProperties} onPointerDown={stop}>
+    <span className="quiz-label">{mode==='reveal'?'اكشف الجواب':mode==='order'?'رتّب المراحل':mode==='match'?'وصّل العناصر':mode==='fill'?'أكمل الفراغ':'سؤال تفاعلي'}</span><h3>{element.question}</h3>
+    {['single','true-false','multi'].includes(mode)&&<div className="quiz-options">{element.options.map((option,index)=><button type="button" key={option.id} className={mode==='multi'?(selected.includes(index)?'selected':''):choice===null?'':index===element.correctIndex?'correct':index===choice?'wrong':'dimmed'} onClick={(event)=>{event.stopPropagation();if(mode==='multi'){setSelected((current)=>current.includes(index)?current.filter((value)=>value!==index):[...current,index]);setResult(null)}else{setChoice(index);setResult(index===element.correctIndex)}}}><b>{mode==='multi'?(selected.includes(index)?'✓':'□'):['أ','ب','ج','د','هـ','و'][index]??index+1}</b><span>{option.text}</span></button>)}</div>}
+    {mode==='order'&&<div className="quiz-activity-list">{order.map((index,pos)=><div key={element.options[index]?.id??pos}><span>{element.options[index]?.text}</span><button onClick={(event)=>{event.stopPropagation();if(pos===0)return;const next=[...order];[next[pos-1],next[pos]]=[next[pos],next[pos-1]];setOrder(next);setResult(null)}} disabled={pos===0}>↑</button><button onClick={(event)=>{event.stopPropagation();if(pos===order.length-1)return;const next=[...order];[next[pos+1],next[pos]]=[next[pos],next[pos+1]];setOrder(next);setResult(null)}} disabled={pos===order.length-1}>↓</button></div>)}</div>}
+    {mode==='match'&&<div className="quiz-activity-list">{element.options.map((option,index)=><label key={option.id}><span>{option.text}</span><select value={matches[index]||''} onChange={(event)=>{setMatches({...matches,[index]:event.target.value});setResult(null)}}><option value="">اختر المطابقة</option>{element.options.map((candidate)=><option key={candidate.id} value={candidate.match||''}>{candidate.match}</option>)}</select></label>)}</div>}
+    {mode==='fill'&&<input className="quiz-fill" value={answer} onChange={(event)=>{setAnswer(event.target.value);setResult(null)}} placeholder="اكتب الإجابة هنا" onPointerDown={stop}/>}
+    {mode==='reveal'?<button className="quiz-action" onClick={(event)=>{event.stopPropagation();setRevealed(true)}}>اكشف الجواب</button>:['multi','order','match','fill'].includes(mode)&&<button className="quiz-action" onClick={(event)=>{event.stopPropagation();check()}}>تحقّق من الإجابة</button>}
+    {(result!==null||revealed)&&<div className={`quiz-feedback ${result===false?'error':'success'}`}><strong>{revealed?'الجواب':result?'إجابة صحيحة!':'حاول مرة أخرى'}</strong><span>{revealed||result?element.explanation:'راجع اختياراتك ثم أعد المحاولة.'}</span><button type="button" onClick={(event)=>{event.stopPropagation();setChoice(null);setSelected([]);setResult(null);setRevealed(false)}}>إعادة</button></div>}
   </div>;
 }
 

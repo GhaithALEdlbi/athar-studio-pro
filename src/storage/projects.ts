@@ -3,13 +3,18 @@ import {normalizeProject} from '../domain/migrate';
 
 const DB_NAME = 'athar-studio-pro';
 const STORE_NAME = 'projects';
+const VERSION_STORE='versions';
 const FALLBACK_KEY = 'athar-studio-pro-projects';
+const VERSION_FALLBACK_KEY='athar-studio-pro-versions';
+
+interface VersionRecord{id:string;projectId:string;createdAt:number;project:Project}
 
 const openDatabase = () => new Promise<IDBDatabase>((resolve,reject)=>{
   if (!('indexedDB' in window)) return reject(new Error('IndexedDB غير متاح'));
-  const request = indexedDB.open(DB_NAME,1);
+  const request = indexedDB.open(DB_NAME,2);
   request.onupgradeneeded=()=>{
     if(!request.result.objectStoreNames.contains(STORE_NAME)) request.result.createObjectStore(STORE_NAME,{keyPath:'id'});
+    if(!request.result.objectStoreNames.contains(VERSION_STORE))request.result.createObjectStore(VERSION_STORE,{keyPath:'id'});
   };
   request.onsuccess=()=>resolve(request.result);
   request.onerror=()=>reject(request.error);
@@ -20,6 +25,28 @@ const fallbackLoad = (): Project[] => {
     const values=JSON.parse(localStorage.getItem(FALLBACK_KEY)||'[]') as unknown[];
     return Array.isArray(values)?values.map(normalizeProject):[];
   } catch { return []; }
+};
+
+const fallbackVersions=():VersionRecord[]=>{try{const raw=JSON.parse(localStorage.getItem(VERSION_FALLBACK_KEY)||'[]');return Array.isArray(raw)?raw:[]}catch{return []}};
+
+export const saveVersion=async(project:Project):Promise<void>=>{
+  const record:VersionRecord={id:crypto.randomUUID?.()??`version-${Date.now()}`,projectId:project.id,createdAt:Date.now(),project:structuredClone(project)};
+  try{
+    const db=await openDatabase();
+    await new Promise<void>((resolve,reject)=>{const tx=db.transaction(VERSION_STORE,'readwrite'),store=tx.objectStore(VERSION_STORE),request=store.getAll();request.onsuccess=()=>{const mine=(request.result as VersionRecord[]).filter((item)=>item.projectId===project.id).sort((a,b)=>b.createdAt-a.createdAt);store.put(record);mine.slice(19).forEach((item)=>store.delete(item.id))};tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error)});
+    db.close();
+  }catch{const others=fallbackVersions().filter((item)=>item.projectId!==project.id),mine=[record,...fallbackVersions().filter((item)=>item.projectId===project.id)].slice(0,20);localStorage.setItem(VERSION_FALLBACK_KEY,JSON.stringify([...mine,...others]))}
+};
+
+export const listVersions=async(projectId:string):Promise<{id:string;createdAt:number;title:string;slideCount:number}[]>=>{
+  let records=fallbackVersions().filter((item)=>item.projectId===projectId);
+  try{const db=await openDatabase();const stored=await new Promise<VersionRecord[]>((resolve,reject)=>{const request=db.transaction(VERSION_STORE,'readonly').objectStore(VERSION_STORE).getAll();request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error)});db.close();records=[...stored.filter((item)=>item.projectId===projectId),...records]}catch{/* النسخ المحلية البديلة متاحة */}
+  return records.sort((a,b)=>b.createdAt-a.createdAt).map((item)=>({id:item.id,createdAt:item.createdAt,title:item.project.title,slideCount:item.project.slides.length}));
+};
+
+export const loadVersion=async(id:string):Promise<Project|null>=>{
+  try{const db=await openDatabase();const record=await new Promise<VersionRecord|undefined>((resolve,reject)=>{const request=db.transaction(VERSION_STORE,'readonly').objectStore(VERSION_STORE).get(id);request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error)});db.close();if(record)return normalizeProject(record.project)}catch{/* جرب التخزين البديل */}
+  const record=fallbackVersions().find((item)=>item.id===id);return record?normalizeProject(record.project):null;
 };
 
 const fallbackSave = (project:Project) => {

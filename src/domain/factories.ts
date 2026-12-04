@@ -1,7 +1,9 @@
 import type {
   ComparisonElement,
+  ChartElement,
   ElementBase,
   ElementKind,
+  MapElement,
   Project,
   PyramidElement,
   QuizElement,
@@ -10,6 +12,7 @@ import type {
   Slide,
   SlideElement,
   StatsElement,
+  TableElement,
   TextElement,
   Theme,
   TimelineElement,
@@ -19,6 +22,7 @@ export const uid = (prefix = 'id') =>
   `${prefix}-${typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
 
 export const THEMES: Theme[] = [
+  {id:'athar-heritage',name:'هيبة أَثَر',description:'بترولي عميق وذهبي تراثي مستوحى من درس عمر',background:'#06151d',surface:'#0f2730',text:'#f6f1e7',muted:'#a5b9b9',accent:'#e5bf7d',accent2:'#9bc5b7',headingFont:'Noto Naskh Arabic, Noto Sans Arabic, Tahoma, serif',bodyFont:'Noto Sans Arabic, Tahoma, Arial, sans-serif',radius:22},
   {id:'midnight',name:'منتصف الليل',description:'داكن، أنيق، ومناسب للعروض التنفيذية',background:'#0b1020',surface:'#171f36',text:'#f7f8ff',muted:'#a8b2cb',accent:'#8b7cff',accent2:'#3dd9c5',headingFont:'Tahoma, Arial, sans-serif',bodyFont:'Tahoma, Arial, sans-serif',radius:28},
   {id:'paper',name:'ورق دافئ',description:'هادئ ومريح للدروس والمحتوى الطويل',background:'#f7f1e7',surface:'#fffaf3',text:'#2c2925',muted:'#716a61',accent:'#b65334',accent2:'#d7a24e',headingFont:'Georgia, Tahoma, serif',bodyFont:'Tahoma, Arial, sans-serif',radius:18},
   {id:'emerald',name:'زمرد تنفيذي',description:'هوية رصينة بلمسة عربية فاخرة',background:'#082b28',surface:'#10443f',text:'#f1fff9',muted:'#a8d1c8',accent:'#e9c46a',accent2:'#38b89f',headingFont:'Tahoma, Arial, sans-serif',bodyFont:'Tahoma, Arial, sans-serif',radius:24},
@@ -95,10 +99,27 @@ export const quoteElement = (theme: Theme, overrides: Partial<QuoteElement> = {}
 });
 
 export const quizElement = (theme:Theme,overrides:Partial<QuizElement>={}):QuizElement=>({
-  ...base('quiz','سؤال تفاعلي',220,120,1160,660),question:'ما الخيار الذي يعبّر عن الإجابة الصحيحة؟',
+  ...base('quiz','سؤال تفاعلي',220,120,1160,660),mode:'single',question:'ما الخيار الذي يعبّر عن الإجابة الصحيحة؟',
   options:[{id:uid('option'),text:'الخيار الأول'},{id:uid('option'),text:'الخيار الثاني'},{id:uid('option'),text:'الخيار الثالث'},{id:uid('option'),text:'الخيار الرابع'}],
-  correctIndex:1,explanation:'أحسنت! هذه الإجابة هي الأدق بناءً على الفكرة التي شرحناها.',accent:theme.accent,textColor:theme.text,
+  correctIndex:1,correctIndices:[1],answerText:'الإجابة',explanation:'أحسنت! هذه الإجابة هي الأدق بناءً على الفكرة التي شرحناها.',accent:theme.accent,textColor:theme.text,
   ...overrides,
+});
+
+export const tableElement = (theme:Theme,overrides:Partial<TableElement>={}):TableElement=>({
+  ...base('table','جدول',120,180,1360,460),
+  cells:[['المحور','الوصف','الملاحظة'],['الفكرة الأولى','اكتب هنا','أضف ملاحظة'],['الفكرة الثانية','اكتب هنا','أضف ملاحظة']],
+  header:true,textColor:theme.text,headerColor:theme.accent,cellColor:theme.surface,borderColor:theme.muted,fontSize:30,
+  ...overrides,
+});
+
+export const chartElement=(theme:Theme,overrides:Partial<ChartElement>={}):ChartElement=>({
+  ...base('chart','مخطط بيانات',120,155,1360,590),title:'البيانات بوضوح',chartType:'bar',textColor:theme.text,
+  items:[{id:uid('data'),label:'الأول',value:42,color:theme.accent},{id:uid('data'),label:'الثاني',value:68,color:theme.accent2},{id:uid('data'),label:'الثالث',value:87,color:'#ff9f43'}],...overrides,
+});
+
+export const mapElement=(theme:Theme,overrides:Partial<MapElement>={}):MapElement=>({
+  ...base('map','خريطة مفاهيم',100,135,1400,630),title:'الفكرة الرئيسة',mapType:'mindmap',textColor:theme.text,
+  nodes:[{id:uid('node'),parentId:null,label:'المحور الأول',color:theme.accent},{id:uid('node'),parentId:null,label:'المحور الثاني',color:theme.accent2},{id:uid('node'),parentId:null,label:'المحور الثالث',color:'#ff9f43'}],...overrides,
 });
 
 export const blankSlide = (theme: Theme, name = 'شريحة جديدة'): Slide => ({

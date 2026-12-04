@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="title">
+  <title id="title">شعار أَثَر</title>
+  <rect x="3" y="3" width="122" height="122" rx="28" fill="#08252D"/>
+  <path d="M22 96c17 18 58 26 82 0M25 35C39 17 86 13 104 35" fill="none" stroke="#E5BF7D" stroke-width="2.5" opacity=".55" stroke-linecap="round"/>
+  <path d="M37 69c0-23 13-38 31-38 16 0 27 9 28 24" fill="none" stroke="#E5BF7D" stroke-width="3" opacity=".28" stroke-linecap="round"/>
+  <path d="M81 47v35c0 12-6 18-18 18H42" fill="none" stroke="#E5BF7D" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M60 41c3-6 8-7 12-3 3 3 6 3 10 0M57 47h29" fill="none" stroke="#E5BF7D" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="29" cy="61" r="3" fill="#9BC5B7"/><circle cx="30" cy="49" r="2" fill="#9BC5B7"/>
+</svg>
