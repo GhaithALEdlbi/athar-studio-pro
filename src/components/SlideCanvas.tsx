@@ -1,8 +1,7 @@
 import {useRef,useState,type PointerEvent as ReactPointerEvent,type DragEvent} from 'react';
 import {Maximize2,RotateCw} from 'lucide-react';
-import {CANVAS_HEIGHT,CANVAS_WIDTH,type ImageElement,type Slide,type SlideElement,type Theme} from '../domain/types';
-import {uid} from '../domain/factories';
-import {imageFileToDataUrl} from '../utils/files';
+import {CANVAS_HEIGHT,CANVAS_WIDTH,type Slide,type SlideElement,type Theme} from '../domain/types';
+import {imageTransferSources} from '../utils/images';
 import {ElementContent} from './ElementContent';
 
 type Patch = Partial<SlideElement>;
@@ -17,14 +16,14 @@ interface Props {
   onToggle:(id:string)=>void;
   onChange:(id:string,patch:Patch)=>void;
   onChangeMany:(changes:{id:string;x:number;y:number}[])=>void;
-  onAddImage:(element:ImageElement)=>void;
+  onImportImages:(sources:Array<File|string>,point?:{x:number;y:number})=>void;
   onError:(message:string)=>void;
   showGrid?:boolean;
 }
 
 type Gesture = {kind:'move'|'resize'|'rotate';id:string;startX:number;startY:number;original:SlideElement;node:HTMLElement};
 
-export function SlideCanvas({slide,theme,selectedId,selectedIds,zoom,onSelect,onToggle,onChange,onChangeMany,onAddImage,onError,showGrid}:Props){
+export function SlideCanvas({slide,theme,selectedId,selectedIds,zoom,onSelect,onToggle,onChange,onChangeMany,onImportImages,onError,showGrid}:Props){
   const stageRef=useRef<HTMLDivElement>(null);
   const [dragging,setDragging]=useState(false);
   const [editingId,setEditingId]=useState<string|null>(null);
@@ -48,7 +47,7 @@ export function SlideCanvas({slide,theme,selectedId,selectedIds,zoom,onSelect,on
         gesture.node.style.left=`${x/CANVAS_WIDTH*100}%`;gesture.node.style.top=`${y/CANVAS_HEIGHT*100}%`;
         for(const item of group){if(item.id===element.id||!item.node)continue;item.node.style.left=`${(item.x+x-gesture.original.x)/CANVAS_WIDTH*100}%`;item.node.style.top=`${(item.y+y-gesture.original.y)/CANVAS_HEIGHT*100}%`}
       }else if(kind==='resize'){
-        const {width,height}=dimensions(dx,dy,e.shiftKey);
+        const {width,height}=dimensions(dx,dy,element.kind==='image'&&element.lockAspectRatio!==false?!e.shiftKey:e.shiftKey);
         gesture.node.style.width=`${width/CANVAS_WIDTH*100}%`;gesture.node.style.height=`${height/CANVAS_HEIGHT*100}%`;
       }else{
         const box=gesture.node.getBoundingClientRect();const cx=box.left+box.width/2,cy=box.top+box.height/2;
@@ -60,7 +59,7 @@ export function SlideCanvas({slide,theme,selectedId,selectedIds,zoom,onSelect,on
       const rect=stageRef.current?.getBoundingClientRect();
       if(rect){const dx=(e.clientX-gesture.startX)*CANVAS_WIDTH/rect.width,dy=(e.clientY-gesture.startY)*CANVAS_HEIGHT/rect.height;
         if(kind==='move'){const {x,y}=position(dx,dy);if(group.length>1)onChangeMany(group.map((item)=>({id:item.id,x:item.x+x-gesture.original.x,y:item.y+y-gesture.original.y})));else onChange(element.id,{x,y} as Patch)}
-        else if(kind==='resize')onChange(element.id,dimensions(dx,dy,e.shiftKey) as Patch);
+        else if(kind==='resize')onChange(element.id,dimensions(dx,dy,element.kind==='image'&&element.lockAspectRatio!==false?!e.shiftKey:e.shiftKey) as Patch);
         else {const box=gesture.node.getBoundingClientRect(),cx=box.left+box.width/2,cy=box.top+box.height/2;onChange(element.id,{rotation:Math.round(Math.atan2(e.clientY-cy,e.clientX-cx)*180/Math.PI+90)} as Patch);}
       }
       window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',end);
@@ -68,18 +67,16 @@ export function SlideCanvas({slide,theme,selectedId,selectedIds,zoom,onSelect,on
     window.addEventListener('pointermove',move);window.addEventListener('pointerup',end,{once:true});
   };
 
-  const addDroppedImage=async(file:File,clientX:number,clientY:number)=>{
-    try{
-      const src=await imageFileToDataUrl(file);const rect=stageRef.current?.getBoundingClientRect();if(!rect)return;
-      const x=Math.max(0,Math.min(CANVAS_WIDTH-500,(clientX-rect.left)*CANVAS_WIDTH/rect.width-250));
-      const y=Math.max(0,Math.min(CANVAS_HEIGHT-320,(clientY-rect.top)*CANVAS_HEIGHT/rect.height-160));
-      onAddImage({id:uid('image'),kind:'image',name:file.name,x,y,width:500,height:320,rotation:0,opacity:1,locked:false,hidden:false,src,alt:file.name,fit:'cover',borderRadius:theme.radius,borderColor:'transparent',borderWidth:0,shadow:16,filter:'none'});
-    }catch(error){onError(error instanceof Error?error.message:'تعذر إضافة الصورة');}
+  const onDrop=(event:DragEvent)=>{
+    event.preventDefault();event.stopPropagation();setDragging(false);
+    const rect=stageRef.current?.getBoundingClientRect();if(!rect)return;
+    const sources=imageTransferSources(event.dataTransfer);
+    if(sources.length)onImportImages(sources,{x:(event.clientX-rect.left)*CANVAS_WIDTH/rect.width,y:(event.clientY-rect.top)*CANVAS_HEIGHT/rect.height});
+    else onError('أفلت ملفات صور أو صورة من صفحة ويب داخل الشريحة');
   };
-  const onDrop=(event:DragEvent)=>{event.preventDefault();setDragging(false);const file=[...event.dataTransfer.files].find((item)=>item.type.startsWith('image/'));if(file)void addDroppedImage(file,event.clientX,event.clientY);else onError('أفلت ملف صورة مدعومًا داخل الشريحة');};
 
   return <div className="canvas-viewport" style={{width:CANVAS_WIDTH*zoom/100,height:CANVAS_HEIGHT*zoom/100}}>
-    <div className={`canvas-frame ${dragging?'drop-active':''}`} ref={stageRef} onPointerDown={()=>onSelect(null)} onDragOver={(event)=>{event.preventDefault();setDragging(true)}} onDragLeave={()=>setDragging(false)} onDrop={onDrop}
+    <div className={`canvas-frame ${dragging?'drop-active':''}`} ref={stageRef} onPointerDown={()=>onSelect(null)} onDragOver={(event)=>{event.preventDefault();setDragging(true)}} onDragLeave={(event)=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null))setDragging(false)}} onDrop={onDrop}
       style={{background:slide.backgroundImage?`linear-gradient(#0003,#0003),url(${slide.backgroundImage}) center/cover`:slide.background,transform:`scale(${zoom/100})`}}>
       {showGrid&&<div className="canvas-grid" aria-hidden="true"/>}
       {slide.elements.map((element)=>!element.hidden&&<div key={element.id} data-element-id={element.id} className={`canvas-element ${selectedIds.includes(element.id)?'selected':''} ${element.locked?'locked':''}`}
@@ -88,7 +85,7 @@ export function SlideCanvas({slide,theme,selectedId,selectedIds,zoom,onSelect,on
         <ElementContent element={element} theme={theme}/>
         {editingId===element.id&&element.kind==='text'&&<textarea autoFocus className="canvas-direct-edit" value={editingText} onChange={(event)=>setEditingText(event.target.value)} onPointerDown={(event)=>event.stopPropagation()} onKeyDown={(event)=>{event.stopPropagation();if(event.key==='Escape'){cancelEdit.current=true;setEditingId(null)}}} onBlur={()=>{if(!cancelEdit.current&&editingText!==element.text)onChange(element.id,{text:editingText} as Patch);setEditingId(null)}} style={{fontSize:element.fontSize,fontFamily:element.fontFamily,fontWeight:element.fontWeight,textAlign:element.align,lineHeight:element.lineHeight,color:element.color,padding:element.padding,background:element.background}}/>}
         {selectedId===element.id&&selectedIds.length===1&&!element.locked&&<>
-          <button className="resize-handle" aria-label="تغيير الحجم" onPointerDown={(event)=>startGesture(event,element,'resize')}><Maximize2/></button>
+          <button className="resize-handle" title={element.kind==='image'?'اسحب مع الحفاظ على النسبة · Shift لتغيير الإطار بحرية':'Shift للحفاظ على النسبة'} aria-label="تغيير الحجم" onPointerDown={(event)=>startGesture(event,element,'resize')}><Maximize2/></button>
           <button className="rotate-handle" aria-label="تدوير" title="اسحب للتدوير · نقرتان لإعادة الدوران إلى صفر" onPointerDown={(event)=>startGesture(event,element,'rotate')} onDoubleClick={(event)=>{event.preventDefault();event.stopPropagation();onChange(element.id,{rotation:0} as Patch)}}><RotateCw/></button>
         </>}
       </div>)}

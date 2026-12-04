@@ -3,13 +3,15 @@ import {Box,ChevronDown,ChevronUp,CircleHelp,Copy,Eye,EyeOff,FilePlus2,GripVerti
 import type {ImageElement,MediaElement,Project,ShapeType,Slide,SlideElement,Theme} from '../domain/types';
 import {chartElement,comparisonElement,mapElement,pyramidElement,quizElement,quoteElement,shapeElement,statsElement,tableElement,textElement,timelineElement,uid} from '../domain/factories';
 import {SLIDE_TEMPLATES} from '../domain/templates';
-import {imageFileToDataUrl,mediaFileToDataUrl} from '../utils/files';
+import {mediaFileToDataUrl} from '../utils/files';
+import {IMAGE_ACCEPT} from '../utils/images';
 import {ElementContent} from './ElementContent';
 
 type Tab='slides'|'insert'|'templates'|'layers';
 
 interface Props {
   mobileOpen?:boolean;
+  onImportImages:(sources:Array<File|string>)=>void;imageBusy:boolean;
   project:Project;slide:Slide;theme:Theme;selectedId:string|null;selectedIds:string[];
   onSelectSlide:(id:string)=>void;onAddSlide:(slide:Slide)=>void;onDuplicateSlide:(id:string)=>void;onDeleteSlide:(id:string)=>void;onReorderSlide:(id:string,direction:-1|1)=>void;onMoveSlide:(id:string,targetId:string)=>void;onCopySlide:()=>void;onPasteSlide:()=>void;
   onSelectElement:(id:string|null)=>void;onToggleElement:(id:string)=>void;onAddElement:(element:SlideElement)=>void;onPatchElement:(id:string,patch:Partial<SlideElement>)=>void;onDeleteElement:(id:string)=>void;onDuplicateElement:(id:string)=>void;onReorderElement:(id:string,direction:-1|1)=>void;
@@ -27,9 +29,10 @@ export function EditorSidebar(props:Props){
   const [draggedSlideId,setDraggedSlideId]=useState<string|null>(null);
   const [dragOverSlideId,setDragOverSlideId]=useState<string|null>(null);
   const imageInput=useRef<HTMLInputElement>(null);
+  const [imageUrl,setImageUrl]=useState('');
   const mediaInput=useRef<HTMLInputElement>(null);
   const templateInput=useRef<HTMLInputElement>(null);
-  const addImage=async(file?:File)=>{if(!file)return;try{const src=await imageFileToDataUrl(file);const element:ImageElement={id:uid('image'),kind:'image',name:file.name,x:450,y:210,width:700,height:470,rotation:0,opacity:1,locked:false,hidden:false,src,alt:file.name,fit:'cover',borderRadius:props.theme.radius,borderColor:'transparent',borderWidth:0,shadow:18,filter:'none'};props.onAddElement(element);}catch(error){props.onError(error instanceof Error?error.message:'تعذر إضافة الصورة');}};
+
   const addMedia=async(file?:File)=>{if(!file)return;try{const src=await mediaFileToDataUrl(file);const mediaType:MediaElement['mediaType']=file.type.startsWith('video/')?'video':'audio';props.onAddElement({id:uid('media'),kind:'media',name:file.name,x:330,y:230,width:940,height:mediaType==='video'?530:210,rotation:0,opacity:1,locked:false,hidden:false,mediaType,src,fileName:file.name,loop:false,muted:false})}catch(error){props.onError(error instanceof Error?error.message:'تعذر إضافة الوسيط')}};
   const assets=[...new Map(props.project.slides.flatMap((slide)=>slide.elements).filter((item):item is ImageElement|MediaElement=>item.kind==='image'||item.kind==='media').filter((item)=>item.src).map((item)=>[item.src,item])).values()].slice(0,100);
   const addSpecial=(kind:'timeline'|'comparison'|'pyramid'|'stats'|'quote'|'quiz'|'table'|'chart'|'map')=>props.onAddElement(({timeline:timelineElement,comparison:comparisonElement,pyramid:pyramidElement,stats:statsElement,quote:quoteElement,quiz:quizElement,table:tableElement,chart:chartElement,map:mapElement}[kind])(props.theme));
@@ -53,11 +56,12 @@ export function EditorSidebar(props:Props){
         <div className="panel-heading"><div><small>مكتبة العناصر</small><h2>أضف إلى الشريحة</h2></div></div>
         <section className="insert-section"><h3>أساسي</h3><div className="insert-grid">
           <button onClick={()=>props.onAddElement(textElement(props.theme))}><Type/><span>نص</span></button>
-          <button onClick={()=>imageInput.current?.click()}><ImagePlus/><span>صورة</span></button>
+          <button disabled={props.imageBusy} onClick={()=>imageInput.current?.click()}><ImagePlus/><span>صور من الجهاز</span></button>
           <button onClick={()=>mediaInput.current?.click()}><span className="insert-symbol">▶</span><span>صوت/فيديو</span></button>
           <button onClick={()=>addSpecial('quote')}><Quote/><span>اقتباس</span></button>
           <button onClick={()=>props.onAddElement(shapeElement(props.theme))}><Box/><span>شكل</span></button>
-        </div><input ref={imageInput} hidden type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={(e)=>{void addImage(e.target.files?.[0]);e.target.value=''}}/><input ref={mediaInput} hidden type="file" accept="audio/mpeg,audio/ogg,audio/wav,video/mp4,video/webm" onChange={(e)=>{void addMedia(e.target.files?.[0]);e.target.value=''}}/></section>
+        </div><input ref={imageInput} hidden type="file" multiple accept={IMAGE_ACCEPT} onChange={(e)=>{props.onImportImages(Array.from(e.target.files||[]));e.target.value=''}}/><input ref={mediaInput} hidden type="file" accept="audio/mpeg,audio/ogg,audio/wav,video/mp4,video/webm" onChange={(e)=>{void addMedia(e.target.files?.[0]);e.target.value=''}}/></section>
+        <section className="insert-section image-import-section"><h3>صورة من رابط</h3><form onSubmit={(event)=>{event.preventDefault();if(imageUrl.trim())props.onImportImages([imageUrl.trim()])}}><input aria-label="رابط الصورة المباشر" type="url" required dir="ltr" value={imageUrl} onChange={(event)=>setImageUrl(event.target.value)} placeholder="https://…/image.jpg"/><button className="wide-action" disabled={props.imageBusy||!imageUrl.trim()} type="submit">استيراد وتضمين الصورة</button></form><p className="section-help">تُحفظ الصورة داخل المشروع. يمكنك أيضاً لصق صورة بـ Ctrl+V أو إسقاط عدة صور. إذا منع الموقع التنزيل المباشر، احفظ الصورة على جهازك أولاً.</p></section>
         <section className="insert-section"><h3>مخططات ذكية</h3><div className="insert-grid special">
           <button onClick={()=>addSpecial('timeline')}><span className="insert-symbol">↝</span><span>خط زمني</span></button>
           <button onClick={()=>addSpecial('comparison')}><span className="insert-symbol">⇄</span><span>مقارنة</span></button>

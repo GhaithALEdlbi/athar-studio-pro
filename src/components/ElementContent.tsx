@@ -2,6 +2,7 @@ import {useEffect,useState,type CSSProperties} from 'react';
 import type {SlideElement, Theme} from '../domain/types';
 import {renderChartSvg} from '../domain/chart';
 import {renderMapSvg} from '../domain/map';
+import {imagePresentation} from '../domain/images';
 
 const shapeClip:Record<string,string>={
   triangle:'polygon(50% 0,100% 100%,0 100%)',
@@ -12,7 +13,7 @@ const shapeClip:Record<string,string>={
 
 export function ElementContent({element,theme}:{element:SlideElement;theme:Theme}) {
   if(element.kind==='text') return <div className="text-content" style={{color:element.color,fontSize:element.fontSize,fontWeight:element.fontWeight,fontFamily:element.fontFamily,textAlign:element.align,lineHeight:element.lineHeight,letterSpacing:element.letterSpacing,background:element.background,padding:element.padding,borderRadius:element.borderRadius,whiteSpace:'pre-wrap'}}>{element.text}</div>;
-  if(element.kind==='image') return element.src?<img className={`image-content filter-${element.filter}`} src={element.src} alt={element.alt} draggable={false} style={{objectFit:element.fit,borderRadius:element.borderRadius,border:`${element.borderWidth}px solid ${element.borderColor}`,boxShadow:element.shadow?`0 ${element.shadow/2}px ${element.shadow*2}px #00000035`:'none'}}/>:<div className="image-placeholder" style={{borderRadius:element.borderRadius}}><span>اسحب صورة وأفلتها هنا</span><small>PNG · JPG · WebP · GIF</small></div>;
+  if(element.kind==='image') return <ImageContent element={element}/>;
   if(element.kind==='media') return <div className="media-content">{element.mediaType==='video'?<video controls playsInline src={element.src} loop={element.loop} muted={element.muted}/>:<div className="audio-card"><strong>♫ {element.fileName||'ملف صوتي'}</strong><audio controls src={element.src} loop={element.loop} muted={element.muted}/></div>}</div>;
   if(element.kind==='shape') {
     const style:CSSProperties={background:element.fill,border:`${element.strokeWidth}px solid ${element.stroke}`,borderRadius:element.shape==='circle'?'50%':element.borderRadius,clipPath:shapeClip[element.shape]};
@@ -50,6 +51,13 @@ export function ElementContent({element,theme}:{element:SlideElement;theme:Theme
   if(element.kind==='map')return <div className="chart-content" dangerouslySetInnerHTML={{__html:renderMapSvg(element)}}/>;
   if(element.kind==='quiz') return <QuizContent element={element}/>;
   return null;
+}
+
+function ImageContent({element}:{element:Extract<SlideElement,{kind:'image'}>}){
+  const [failed,setFailed]=useState(false);
+  useEffect(()=>setFailed(false),[element.src]);
+  if(!element.src||failed)return <div className="image-placeholder" style={{borderRadius:element.borderRadius}}><span>{failed?'تعذّر عرض الصورة — استبدلها من الخصائص':'أضف صورة من الجهاز أو الحافظة'}</span><small>PNG · JPG · WebP · GIF · AVIF · BMP</small></div>;
+  return <div className="image-frame" style={{borderRadius:element.borderRadius,border:`${element.borderWidth}px solid ${element.borderColor}`,boxShadow:element.shadow?`0 ${element.shadow/2}px ${element.shadow*2}px #00000035`:'none'}}><img className={`image-content filter-${element.filter}`} src={element.src} alt={element.alt} draggable={false} onError={()=>setFailed(true)} style={{objectFit:element.fit,...imagePresentation(element)}}/></div>;
 }
 
 function QuizContent({element}:{element:Extract<SlideElement,{kind:'quiz'}>}){

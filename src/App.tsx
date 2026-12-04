@@ -18,6 +18,9 @@ import {exportPdf,exportPngArchive,exportPowerPoint} from './export/visual';
 import {deleteProject,duplicateStoredProject,exportAllProjects,listProjects,listVersions,loadProject,loadVersion,saveProject,saveVersion} from './storage/projects';
 import {cleanFileName,downloadBlob,readJsonFile} from './utils/files';
 import readyUmarLesson from './data/umar-ready.json';
+import {imageFromUrl,imageTransferSources,prepareImage} from './utils/images';
+import {createImageElement} from './domain/images';
+import {embedProjectImages} from './utils/embedProjectImages';
 
 type View='dashboard'|'editor'|'presenter';
 type SaveState='saved'|'saving'|'error';
@@ -39,6 +42,9 @@ export default function App(){
   const [versionsOpen,setVersionsOpen]=useState(false);
   const [versions,setVersions]=useState<Awaited<ReturnType<typeof listVersions>>>([]);
   const [exportBusy,setExportBusy]=useState<string|null>(null);
+  const [imageStatus,setImageStatus]=useState<string|null>(null);
+  const imageJob=useRef(false);
+  const projectSession=useRef(0);
   const copiedStyle=useRef<Partial<SlideElement>|null>(null);
   const copiedKind=useRef<SlideElement['kind']|null>(null);
   const [saveState,setSaveState]=useState<SaveState>('saved');
@@ -50,6 +56,8 @@ export default function App(){
   const slide=project.slides.find((item)=>item.id===activeSlideId)??project.slides[0];
   const element=selectedIds.length===1?slide?.elements.find((item)=>item.id===selectedId)??null:null;
   const theme=useMemo(()=>getTheme(project),[project]);
+  const imageContext=useRef({projectId:project.id,slideId:slide.id,view,slideIds:project.slides.map((item)=>item.id)});
+  imageContext.current={projectId:project.id,slideId:slide.id,view,slideIds:project.slides.map((item)=>item.id)};
   const issues=useMemo(()=>auditProject(project),[project]);
 
   const refresh=useCallback(async()=>{setLoading(true);setSummaries(await listProjects());setLoading(false)},[]);
@@ -67,14 +75,56 @@ export default function App(){
   },[project]);
   const showError=(message:string)=>setToast({message,type:'error'});
   const showOk=(message:string)=>setToast({message,type:'ok'});
-  const open=(next:Project)=>{dispatch({type:'reset',project:next});setActiveSlideId(next.slides[0].id);setSelectedId(null);setView('editor')};
+  const open=(next:Project)=>{projectSession.current++;dispatch({type:'reset',project:next});setActiveSlideId(next.slides[0].id);setSelectedId(null);setView('editor')};
   const openStored=async(id:string)=>{const next=await loadProject(id);if(next)open(next);else showError('تعذر فتح المشروع')};
   const create=(themeId:string)=>{const selected=THEMES.find((item)=>item.id===themeId)??THEMES[0];const next=createProject('عرض جديد',selected);void saveProject(next);open(next)};
   const openReadyLesson=async()=>{try{const next=normalizeProject(readyUmarLesson);next.id=uid('project');next.createdAt=Date.now();next.updatedAt=Date.now();await saveProject(next);open(next);showOk('الدرس جاهز للتعديل والعرض')}catch(error){showError(error instanceof Error?error.message:'تعذر فتح الدرس الجاهز')}};
-  const importFile=async(file:File)=>{try{const next=normalizeProject(await readJsonFile(file));next.id=uid('project');next.title=next.title||file.name.replace(/\.[^.]+$/,'');await saveProject(next);open(next);showOk('تم استيراد المشروع بنجاح')}catch(error){showError(error instanceof Error?error.message:'تعذر استيراد المشروع')}};
-  const exportJson=()=>{downloadBlob(`${cleanFileName(project.title)}.athar.json`,new Blob([JSON.stringify(project,null,2)],{type:'application/json;charset=utf-8'}));showOk('تم حفظ نسخة قابلة للتعديل')};
-  const exportHtml=()=>{downloadBlob(`${cleanFileName(project.title)}.html`,new Blob([buildStandaloneHtml(project,theme)],{type:'text/html;charset=utf-8'}));showOk('تم تصدير عرض مستقل يعمل دون إنترنت')};
-  const runVisualExport=async(kind:'png'|'pdf'|'pptx')=>{if(exportBusy)return;setExportBusy(`جارٍ تجهيز ${kind.toUpperCase()}…`);try{const onProgress=(done:number,total:number)=>setExportBusy(`جارٍ تجهيز ${kind.toUpperCase()} · ${done}/${total}`);if(kind==='png')await exportPngArchive(project,theme,onProgress);if(kind==='pdf')await exportPdf(project,theme,onProgress);if(kind==='pptx')await exportPowerPoint(project,theme,onProgress);showOk('اكتمل التصدير')}catch(error){showError(error instanceof Error?error.message:'تعذر التصدير')}finally{setExportBusy(null)}};
+  const importFile=async(file:File)=>{
+    if(imageJob.current){showError('انتظر اكتمال استيراد الصور الحالي');return}
+    const session=projectSession.current;
+    imageJob.current=true;setImageStatus('جارٍ قراءة المشروع وصوره…');
+    try{const embedded=await embedProjectImages(await readJsonFile(file),(done,total)=>setImageStatus(`جارٍ تضمين صور المشروع · ${done}/${total}`));const next=normalizeProject(embedded.project);next.id=uid('project');next.title=next.title||file.name.replace(/\.[^.]+$/,'');await saveProject(next);if(projectSession.current===session)open(next);else void refresh();if(embedded.failed)showError(`استُورد المشروع، لكن تعذر تضمين ${embedded.failed} رابط صورة. استبدل الصور الناقصة من خصائصها.`);else showOk('تم استيراد المشروع وتضمين صوره بنجاح')}
+    catch(error){showError(error instanceof Error?error.message:'تعذر استيراد المشروع')}
+    finally{imageJob.current=false;setImageStatus(null)}
+  };
+  const importImages=async(sources:Array<File|string>,point?:{x:number;y:number},replaceId?:string)=>{
+    if(!sources.length)return;
+    if(imageJob.current){showError('انتظر اكتمال استيراد الصور الحالي');return}
+    if(sources.length>20){showError('اختر حتى 20 صورة في المرة الواحدة');return}
+    const session=projectSession.current,projectId=project.id,slideId=slide.id;
+    imageJob.current=true;const images:ImageElement[]=[],errors:string[]=[];
+    try{
+      for(const [index,source] of (replaceId?sources.slice(0,1):sources).entries()){
+        setImageStatus(`جارٍ تضمين الصور · ${index+1}/${replaceId?1:sources.length}`);
+        try{
+          const file=typeof source==='string'?await imageFromUrl(source):source;
+          const image=await prepareImage(file);
+          const offset=(index%6)*28;
+          images.push(createImageElement(image,theme,{x:(point?.x??800)+offset,y:(point?.y??450)+offset}));
+        }catch(error){errors.push(`${typeof source==='string'?'الرابط':source.name}: ${error instanceof Error?error.message:'تعذر استيراد الصورة'}`)}
+        if(projectSession.current!==session)return;
+      }
+      if(!imageContext.current.slideIds.includes(slideId)){showError('أُلغي الاستيراد لأن الشريحة حُذفت');return}
+      if(images.length){
+        dispatch({type:'import-images',projectId,slideId,images,replaceId});
+        if(imageContext.current.slideId===slideId&&imageContext.current.view==='editor')setSelectedIds(replaceId?[replaceId]:images.map((item)=>item.id));
+      }
+      if(errors.length)showError(`${images.length?`أُضيفت ${images.length} صورة. `:''}${errors.length} لم تُستورد — ${errors[0]}`);
+      else showOk(replaceId?'استُبدلت الصورة مع الحفاظ على إطارها':`تم تضمين ${images.length} صورة؛ ستعمل دون إنترنت`);
+    }finally{imageJob.current=false;setImageStatus(null)}
+  };
+  useEffect(()=>{
+    const paste=(event:ClipboardEvent)=>{
+      if(view!=='editor'||(event.target instanceof Element&&event.target.closest('input,textarea,select,[contenteditable="true"]'))||!event.clipboardData)return;
+      const sources=imageTransferSources(event.clipboardData);
+      if(sources.length){event.preventDefault();void importImages(sources)}
+    };
+    window.addEventListener('paste',paste);return()=>window.removeEventListener('paste',paste);
+  });
+  const imagesPending=()=>{if(!imageJob.current)return false;showError('انتظر اكتمال تضمين الصور قبل التصدير');return true};
+  const exportJson=()=>{if(imagesPending())return;downloadBlob(`${cleanFileName(project.title)}.athar.json`,new Blob([JSON.stringify(project,null,2)],{type:'application/json;charset=utf-8'}));showOk('تم حفظ نسخة قابلة للتعديل')};
+  const exportHtml=()=>{if(imagesPending())return;downloadBlob(`${cleanFileName(project.title)}.html`,new Blob([buildStandaloneHtml(project,theme)],{type:'text/html;charset=utf-8'}));showOk('تم تصدير عرض مستقل يعمل دون إنترنت')};
+  const runVisualExport=async(kind:'png'|'pdf'|'pptx')=>{if(exportBusy||imagesPending())return;setExportBusy(`جارٍ تجهيز ${kind.toUpperCase()}…`);try{const onProgress=(done:number,total:number)=>setExportBusy(`جارٍ تجهيز ${kind.toUpperCase()} · ${done}/${total}`);if(kind==='png')await exportPngArchive(project,theme,onProgress);if(kind==='pdf')await exportPdf(project,theme,onProgress);if(kind==='pptx')await exportPowerPoint(project,theme,onProgress);showOk('اكتمل التصدير')}catch(error){showError(error instanceof Error?error.message:'تعذر التصدير')}finally{setExportBusy(null)}};
   const backupAll=async()=>{try{const projects=await exportAllProjects();downloadBlob('athar-backup.json',new Blob([JSON.stringify({format:'athar-backup',version:1,projects},null,2)],{type:'application/json'}));showOk(`تم تصدير ${projects.length} مشاريع`)}catch(error){showError(error instanceof Error?error.message:'تعذر إنشاء النسخة الاحتياطية')}};
   const restoreAll=async(file:File)=>{let restored=0;try{const data=await readJsonFile(file);if(!data||typeof data!=='object'||!('format' in data)||data.format!=='athar-backup'||!('projects' in data)||!Array.isArray(data.projects)||data.projects.some((item:unknown)=>!item||typeof item!=='object'||!('slides' in item)||!Array.isArray(item.slides)))throw new Error('ملف النسخة الاحتياطية غير صالح');const projects=data.projects.map((raw:unknown)=>{const copy=normalizeProject(raw);copy.id=uid('project');copy.title=`${copy.title} — مستعادة`;return copy});for(const item of projects){await saveProject(item);restored++}await refresh();showOk(`تمت استعادة ${projects.length} مشاريع كنسخ جديدة`)}catch(error){await refresh();showError(`تعذرت الاستعادة بعد ${restored} مشاريع: ${error instanceof Error?error.message:'خطأ غير معروف'}`)}};
 
@@ -122,18 +172,18 @@ export default function App(){
     if(selectedId&&['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(event.key)){event.preventDefault();const step=event.shiftKey?10:1;const dx=event.key==='ArrowLeft'?step:event.key==='ArrowRight'?-step:0;const dy=event.key==='ArrowDown'?step:event.key==='ArrowUp'?-step:0;const current=slide.elements.find((item)=>item.id===selectedId);if(current)patchElement(selectedId,{x:Math.max(-current.width+20,Math.min(1600-20,current.x+dx)),y:Math.max(-current.height+20,Math.min(900-20,current.y+dy))} as Partial<SlideElement>)}
   };window.addEventListener('keydown',onKey);return()=>window.removeEventListener('keydown',onKey)},[view,project,selectedId,selectedIds,slide,duplicateElement,duplicateSlide,deleteElementById,patchElement]);
 
-  if(view==='dashboard')return <><Dashboard projects={summaries} loading={loading} onCreate={create} onCreateLesson={(input:LessonInput)=>{const next=createLesson(input);void saveProject(next);open(next)}} onOpenReadyLesson={()=>void openReadyLesson()} onOpen={(id)=>void openStored(id)} onDuplicate={(id)=>void loadProject(id).then((value)=>value&&duplicateStoredProject(value)).then(()=>refresh())} onDelete={(id)=>{if(confirm('هل تريد حذف المشروع من هذا الجهاز؟'))void deleteProject(id).then(refresh)}} onImport={(file)=>void importFile(file)} onBackup={()=>void backupAll()} onRestore={(file)=>void restoreAll(file)}/>{toast&&<div className={`toast ${toast.type}`}>{toast.message}</div>}</>;
+  if(view==='dashboard')return <><Dashboard projects={summaries} loading={loading} onCreate={create} onCreateLesson={(input:LessonInput)=>{const next=createLesson(input);void saveProject(next);open(next)}} onOpenReadyLesson={()=>void openReadyLesson()} onOpen={(id)=>void openStored(id)} onDuplicate={(id)=>void loadProject(id).then((value)=>value&&duplicateStoredProject(value)).then(()=>refresh())} onDelete={(id)=>{if(confirm('هل تريد حذف المشروع من هذا الجهاز؟'))void deleteProject(id).then(refresh)}} onImport={(file)=>void importFile(file)} onBackup={()=>void backupAll()} onRestore={(file)=>void restoreAll(file)}/>{imageStatus&&<div className="import-progress" role="status">{imageStatus}</div>}{toast&&<div className={`toast ${toast.type}`}>{toast.message}</div>}</>;
   if(view==='presenter')return <Presenter project={project} theme={theme} onClose={()=>setView('editor')}/>;
-  return <div className={`app-shell ${focusMode?'focus-mode':''}`}><Topbar title={project.title} saveState={saveState} canUndo={!!history.past.length} canRedo={!!history.future.length} zoom={zoom} exportBusy={exportBusy} onTitle={(title)=>patchProject({title})} onHome={()=>{void saveProject(project).then(()=>{setView('dashboard');void refresh()}).catch(()=>showError('تعذر الحفظ. صدّر نسخة قبل مغادرة المشروع.'))}} onUndo={()=>dispatch({type:'undo'})} onRedo={()=>dispatch({type:'redo'})} onExportJson={exportJson} onExportHtml={exportHtml} onExportPng={()=>void runVisualExport('png')} onExportPdf={()=>void runVisualExport('pdf')} onExportPptx={()=>void runVisualExport('pptx')} onImport={()=>importInput.current?.click()} onPresent={()=>setView('presenter')} onZoom={setZoom} onMobileSidebar={()=>setMobilePanel((value)=>value==='sidebar'?null:'sidebar')} onMobileInspector={()=>setMobilePanel((value)=>value==='inspector'?null:'inspector')}/><input ref={importInput} hidden type="file" accept=".json,.athar,application/json" onChange={(e)=>e.target.files?.[0]&&void importFile(e.target.files[0])}/>
-    <div className="editor-layout"><EditorSidebar mobileOpen={mobilePanel==='sidebar'} project={project} slide={slide} theme={theme} selectedId={selectedId} selectedIds={selectedIds} onSelectSlide={(id)=>{setActiveSlideId(id);setSelectedId(null)}} onAddSlide={addSlide} onDuplicateSlide={duplicateSlide} onDeleteSlide={removeSlide} onReorderSlide={reorderSlide} onMoveSlide={moveSlide} onCopySlide={copySlide} onPasteSlide={pasteSlide} onSelectElement={selectElement} onToggleElement={toggleElement} onAddElement={addElement} onPatchElement={patchElement} onDeleteElement={deleteElementById} onDuplicateElement={duplicateElement} onReorderElement={reorderElement} onApplyTheme={applyTheme} onSaveTemplate={saveTemplate} onUseCustomTemplate={useCustomTemplate} onExportTemplates={exportTemplates} onImportTemplates={(file)=>void importTemplates(file)} onError={showError}/>
+  return <div className={`app-shell ${focusMode?'focus-mode':''}`}><Topbar title={project.title} saveState={saveState} canUndo={!!history.past.length} canRedo={!!history.future.length} zoom={zoom} exportBusy={exportBusy} onTitle={(title)=>patchProject({title})} onHome={()=>{if(imageJob.current){showError('انتظر اكتمال تضمين الصور قبل العودة إلى المشاريع');return}void saveProject(project).then(()=>{setView('dashboard');void refresh()}).catch(()=>showError('تعذر الحفظ. صدّر نسخة قبل مغادرة المشروع.'))}} onUndo={()=>dispatch({type:'undo'})} onRedo={()=>dispatch({type:'redo'})} onExportJson={exportJson} onExportHtml={exportHtml} onExportPng={()=>void runVisualExport('png')} onExportPdf={()=>void runVisualExport('pdf')} onExportPptx={()=>void runVisualExport('pptx')} onImport={()=>importInput.current?.click()} onPresent={()=>setView('presenter')} onZoom={setZoom} onMobileSidebar={()=>setMobilePanel((value)=>value==='sidebar'?null:'sidebar')} onMobileInspector={()=>setMobilePanel((value)=>value==='inspector'?null:'inspector')}/><input ref={importInput} hidden type="file" accept=".json,.athar,application/json" onChange={(e)=>e.target.files?.[0]&&void importFile(e.target.files[0])}/>
+    <div className="editor-layout"><EditorSidebar imageBusy={!!imageStatus} onImportImages={(sources)=>void importImages(sources)} mobileOpen={mobilePanel==='sidebar'} project={project} slide={slide} theme={theme} selectedId={selectedId} selectedIds={selectedIds} onSelectSlide={(id)=>{setActiveSlideId(id);setSelectedId(null)}} onAddSlide={addSlide} onDuplicateSlide={duplicateSlide} onDeleteSlide={removeSlide} onReorderSlide={reorderSlide} onMoveSlide={moveSlide} onCopySlide={copySlide} onPasteSlide={pasteSlide} onSelectElement={selectElement} onToggleElement={toggleElement} onAddElement={addElement} onPatchElement={patchElement} onDeleteElement={deleteElementById} onDuplicateElement={duplicateElement} onReorderElement={reorderElement} onApplyTheme={applyTheme} onSaveTemplate={saveTemplate} onUseCustomTemplate={useCustomTemplate} onExportTemplates={exportTemplates} onImportTemplates={(file)=>void importTemplates(file)} onError={showError}/>
       <main className="workspace">
         <div className="studio-tools"><button className="focus-toggle" onClick={()=>setFocusMode(!focusMode)}>{focusMode?'إنهاء التركيز':'وضع التركيز'}</button><button onClick={()=>setShowGrid(!showGrid)}>{showGrid?'إخفاء الشبكة':'إظهار الشبكة'}</button><button disabled={!element} onClick={copyStyle}>نسخ التنسيق</button><button disabled={!selectedId||!copiedStyle.current} onClick={pasteStyle}>لصق التنسيق</button><button onClick={()=>setAuditOpen(true)}>فحص العرض {issues.length?`(${issues.length})`:'✓'}</button><button onClick={()=>void captureVersion()}>حفظ نسخة</button><button onClick={()=>void listVersions(project.id).then((list)=>{setVersions(list);setVersionsOpen(true)}).catch(()=>showError('تعذر فتح سجل النسخ'))}>سجل النسخ</button></div>
         {selectedIds.length>1&&<div className="batch-toolbar"><strong>{selectedIds.length} عناصر</strong>{([['left','يمين'],['right','يسار'],['top','أعلى'],['bottom','أسفل'],['center-x','توسيط أفقي'],['center-y','توسيط عمودي'],['space-x','توزيع أفقي'],['space-y','توزيع عمودي'],['group','تجميع'],['ungroup','فك التجميع'],['delete','حذف']] as const).map(([action,label])=><button key={action} onClick={()=>batch(action)}>{label}</button>)}</div>}
         <div className="workspace-toolbar"><span><Keyboard/>Shift لتحديد عدة عناصر · اسحب لتحريك المجموعة</span></div>
-        <SlideCanvas slide={slide} theme={theme} selectedId={selectedId} selectedIds={selectedIds} zoom={zoom} showGrid={showGrid} onSelect={selectElement} onToggle={toggleElement} onChange={patchElement} onChangeMany={patchMany} onAddImage={addElement as (element:ImageElement)=>void} onError={showError}/>
-        <div className="workspace-hint"><ImagePlus/>اسحب صورة من جهازك وأفلتها في أي مكان داخل الشريحة</div>
+        <SlideCanvas slide={slide} theme={theme} selectedId={selectedId} selectedIds={selectedIds} zoom={zoom} showGrid={showGrid} onSelect={selectElement} onToggle={toggleElement} onChange={patchElement} onChangeMany={patchMany} onImportImages={(sources,point)=>void importImages(sources,point)} onError={showError}/>
+        <div className="workspace-hint" role="status"><ImagePlus/>{imageStatus||'اسحب عدة صور إلى الشريحة أو الصق صورة بـ Ctrl+V — تُضمّن الصور داخل المشروع'}</div>
       </main>
-      <Inspector mobileOpen={mobilePanel==='inspector'} project={project} slide={slide} element={element} theme={theme} onPatchElement={patchElement} onPatchSlide={patchSlide} onPatchProject={patchProject} onDuplicate={()=>selectedId&&duplicateElement(selectedId)} onDelete={()=>selectedId&&deleteElementById(selectedId)} onReorder={(direction)=>selectedId&&reorderElement(selectedId,direction)}/></div>
+      <Inspector imageBusy={!!imageStatus} onReplaceImage={(id,file)=>void importImages([file],undefined,id)} mobileOpen={mobilePanel==='inspector'} project={project} slide={slide} element={element} theme={theme} onPatchElement={patchElement} onPatchSlide={patchSlide} onPatchProject={patchProject} onDuplicate={()=>selectedId&&duplicateElement(selectedId)} onDelete={()=>selectedId&&deleteElementById(selectedId)} onReorder={(direction)=>selectedId&&reorderElement(selectedId,direction)}/></div>
     {mobilePanel&&<button className="mobile-drawer-backdrop" aria-label="إغلاق اللوحة" onClick={()=>setMobilePanel(null)}/>} 
     {auditOpen&&<div className="audit-backdrop" onClick={()=>setAuditOpen(false)}><section className="audit-panel" onClick={(event)=>event.stopPropagation()}><div><h2>فحص العرض قبل التقديم</h2><button onClick={()=>setAuditOpen(false)}>إغلاق</button></div>{issues.length?<><p>راجع هذه الملاحظات داخل الشرائح. تقدير قص النص تقريبي ويحتاج معاينة بصرية.</p><ul>{issues.map((issue,index)=><li key={`${issue.slideId}-${index}`}><button onClick={()=>{setActiveSlideId(issue.slideId);setSelectedIds([]);setAuditOpen(false)}}><strong>{issue.slideName}</strong> — {issue.message}</button></li>)}</ul></>:<p>لم تظهر مشكلات في الفحص الآلي. راجع العرض بصرياً قبل مشاركته.</p>}</section></div>}
     {versionsOpen&&<div className="audit-backdrop" onClick={()=>setVersionsOpen(false)}><section className="audit-panel" onClick={(event)=>event.stopPropagation()}><div><h2>سجل النسخ المحفوظة</h2><button onClick={()=>setVersionsOpen(false)}>إغلاق</button></div><p>يمكنك حفظ نسخة من شريط الأدوات ثم الرجوع إليها هنا. عند الاستعادة تُحفظ الحالة الحالية أولاً.</p>{versions.length?<ul>{versions.map((item)=><li key={item.id}><button onClick={()=>void restoreVersion(item.id)}>{new Date(item.createdAt).toLocaleString('ar-SY')} — {item.title} ({item.slideCount} شرائح) · استعادة</button></li>)}</ul>:<p>لا توجد نسخ محفوظة لهذا المشروع بعد.</p>}</section></div>}

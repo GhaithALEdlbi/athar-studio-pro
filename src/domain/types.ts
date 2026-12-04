@@ -72,6 +72,14 @@ export interface ImageElement extends ElementBase {
   borderWidth: number;
   shadow: number;
   filter: 'none' | 'grayscale' | 'sepia' | 'contrast';
+  naturalWidth?:number;
+  naturalHeight?:number;
+  lockAspectRatio?:boolean;
+  positionX?:number;
+  positionY?:number;
+  imageZoom?:number;
+  flipX?:boolean;
+  flipY?:boolean;
 }
 
 export type ShapeType = 'rectangle' | 'circle' | 'triangle' | 'diamond' | 'line' | 'arrow' | 'star';

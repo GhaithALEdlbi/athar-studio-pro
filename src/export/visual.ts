@@ -17,7 +17,7 @@ async function captureSlides(project:Project,theme:Theme,onProgress?:(done:numbe
     await loaded;
     const doc=frame.contentDocument;if(!doc)throw new Error('تعذر الوصول إلى معاينة التصدير');
     await doc.fonts.ready;
-    await Promise.all([...doc.images].map((image)=>image.decode().catch(()=>undefined)));
+    await Promise.all([...doc.images].map((image)=>image.decode().catch(()=>{throw new Error(`تعذر تضمين الصورة «${image.alt||'بدون اسم'}» في التصدير؛ استبدلها من خصائص الصورة ثم أعد المحاولة`)})));
     const pages=[...doc.querySelectorAll<HTMLElement>('.page')];
     const images:string[]=[];
     for(let i=0;i<pages.length;i++){

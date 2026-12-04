@@ -21,11 +21,24 @@ const sanitizeElement = (value: unknown): SlideElement | null => {
   copy.width = Math.max(20, Math.min(3200, Number(copy.width) || 200));
   copy.height = Math.max(20, Math.min(1800, Number(copy.height) || 100));
   copy.rotation = Math.max(-360, Math.min(360, Number(copy.rotation) || 0));
-  copy.opacity = Math.max(0, Math.min(1, Number(copy.opacity) || 1));
+  copy.opacity = Math.max(0, Math.min(1, Number.isFinite(Number(copy.opacity)) ? Number(copy.opacity) : 1));
   copy.locked = Boolean(copy.locked);
   copy.hidden = Boolean(copy.hidden);
   copy.reveal = Boolean(copy.reveal);
-  if (copy.kind === 'image') copy.src = sanitizeDataImage(copy.src);
+  if (copy.kind === 'image') {
+    copy.src=sanitizeDataImage(copy.src);
+    copy.alt=safeString(copy.alt,'',2000);
+    copy.fit=['cover','contain','fill'].includes(copy.fit)?copy.fit:'contain';
+    copy.filter=['none','grayscale','sepia','contrast'].includes(copy.filter)?copy.filter:'none';
+    const clamp=(n:unknown,fallback:number,min:number,max:number)=>Number.isFinite(Number(n))?Math.max(min,Math.min(max,Number(n))):fallback;
+    copy.positionX=clamp(copy.positionX,50,0,100);copy.positionY=clamp(copy.positionY,50,0,100);
+    copy.imageZoom=clamp(copy.imageZoom,1,1,3);
+    copy.naturalWidth=clamp(copy.naturalWidth,0,0,48000000);copy.naturalHeight=clamp(copy.naturalHeight,0,0,48000000);
+    copy.flipX=Boolean(copy.flipX);copy.flipY=Boolean(copy.flipY);copy.lockAspectRatio=copy.lockAspectRatio!==false;
+    copy.borderRadius=clamp(copy.borderRadius,0,0,1000);copy.borderWidth=clamp(copy.borderWidth,0,0,100);copy.shadow=clamp(copy.shadow,0,0,100);
+    // Thin panoramic images may legitimately have a frame dimension below 20px.
+    copy.width=clamp(value.width,200,1,3200);copy.height=clamp(value.height,100,1,1800);
+  }
   if (copy.kind === 'media') copy.src=typeof copy.src==='string'&&/^data:(audio\/(mpeg|ogg|wav|x-wav)|video\/(mp4|webm));base64,/i.test(copy.src)?copy.src:'';
   if(copy.kind==='quiz'){
     copy.mode=['single','multi','true-false','order','match','fill','reveal'].includes(String(copy.mode))?copy.mode:'single';
