@@ -48,6 +48,7 @@ const sanitizeElement = (value: unknown): SlideElement | null => {
     copy.correctIndices=Array.isArray(copy.correctIndices)?copy.correctIndices.filter((item)=>Number.isInteger(item)&&item>=0&&item<copy.options.length):[copy.correctIndex];
     copy.answerText=safeString(copy.answerText,'',1000);
     copy.explanation=safeString(copy.explanation,'',2000);
+    copy.hint=safeString(copy.hint,'',1000);
   }
   if(copy.kind==='chart'){
     copy.title=safeString(copy.title,'مخطط',200);

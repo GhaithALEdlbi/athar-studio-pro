@@ -3,6 +3,7 @@ import {Maximize2,RotateCw} from 'lucide-react';
 import {CANVAS_HEIGHT,CANVAS_WIDTH,type Slide,type SlideElement,type Theme} from '../domain/types';
 import {imageTransferSources} from '../utils/images';
 import {ElementContent} from './ElementContent';
+import {CropEditor} from './CropEditor';
 
 type Patch = Partial<SlideElement>;
 
@@ -27,6 +28,7 @@ export function SlideCanvas({slide,theme,selectedId,selectedIds,zoom,onSelect,on
   const stageRef=useRef<HTMLDivElement>(null);
   const [dragging,setDragging]=useState(false);
   const [editingId,setEditingId]=useState<string|null>(null);
+  const [cropId,setCropId]=useState<string|null>(null);
   const [editingText,setEditingText]=useState('');
   const cancelEdit=useRef(false);
 
@@ -81,10 +83,10 @@ export function SlideCanvas({slide,theme,selectedId,selectedIds,zoom,onSelect,on
       {showGrid&&<div className="canvas-grid" aria-hidden="true"/>}
       {slide.elements.map((element)=>!element.hidden&&<div key={element.id} data-element-id={element.id} className={`canvas-element ${selectedIds.includes(element.id)?'selected':''} ${element.locked?'locked':''}`}
         style={{left:`${element.x/CANVAS_WIDTH*100}%`,top:`${element.y/CANVAS_HEIGHT*100}%`,width:`${element.width/CANVAS_WIDTH*100}%`,height:`${element.height/CANVAS_HEIGHT*100}%`,transform:`rotate(${element.rotation}deg)`,opacity:element.opacity,zIndex:slide.elements.indexOf(element)+1}}
-        onPointerDown={(event)=>{if(editingId!==element.id)startGesture(event,element,'move')}} onDoubleClick={(event)=>{event.stopPropagation();onSelect(element.id);if(element.kind==='text'){cancelEdit.current=false;setEditingText(element.text);setEditingId(element.id)}}}>
-        <ElementContent element={element} theme={theme}/>
+        onPointerDown={(event)=>{if(editingId!==element.id&&cropId!==element.id)startGesture(event,element,'move')}} onDoubleClick={(event)=>{event.stopPropagation();onSelect(element.id);if(element.kind==='text'){cancelEdit.current=false;setEditingText(element.text);setEditingId(element.id)}if(element.kind==='image'&&!element.locked&&element.src)setCropId(element.id)}}>
+        {cropId===element.id&&element.kind==='image'?<CropEditor key={element.id} element={element} onApply={(patch)=>{onChange(element.id,patch);setCropId(null)}} onCancel={()=>setCropId(null)}/>:<ElementContent element={element} theme={theme}/>}
         {editingId===element.id&&element.kind==='text'&&<textarea autoFocus className="canvas-direct-edit" value={editingText} onChange={(event)=>setEditingText(event.target.value)} onPointerDown={(event)=>event.stopPropagation()} onKeyDown={(event)=>{event.stopPropagation();if(event.key==='Escape'){cancelEdit.current=true;setEditingId(null)}}} onBlur={()=>{if(!cancelEdit.current&&editingText!==element.text)onChange(element.id,{text:editingText} as Patch);setEditingId(null)}} style={{fontSize:element.fontSize,fontFamily:element.fontFamily,fontWeight:element.fontWeight,textAlign:element.align,lineHeight:element.lineHeight,color:element.color,padding:element.padding,background:element.background}}/>}
-        {selectedId===element.id&&selectedIds.length===1&&!element.locked&&<>
+        {selectedId===element.id&&selectedIds.length===1&&!element.locked&&cropId!==element.id&&<>
           <button className="resize-handle" title={element.kind==='image'?'اسحب مع الحفاظ على النسبة · Shift لتغيير الإطار بحرية':'Shift للحفاظ على النسبة'} aria-label="تغيير الحجم" onPointerDown={(event)=>startGesture(event,element,'resize')}><Maximize2/></button>
           <button className="rotate-handle" aria-label="تدوير" title="اسحب للتدوير · نقرتان لإعادة الدوران إلى صفر" onPointerDown={(event)=>startGesture(event,element,'rotate')} onDoubleClick={(event)=>{event.preventDefault();event.stopPropagation();onChange(element.id,{rotation:0} as Patch)}}><RotateCw/></button>
         </>}

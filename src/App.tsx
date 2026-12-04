@@ -21,6 +21,7 @@ import readyUmarLesson from './data/umar-ready.json';
 import {imageFromUrl,imageTransferSources,prepareImage} from './utils/images';
 import {createImageElement} from './domain/images';
 import {embedProjectImages} from './utils/embedProjectImages';
+import {makeProjectArchive,readProjectArchive} from './utils/projectArchive';
 
 type View='dashboard'|'editor'|'presenter';
 type SaveState='saved'|'saving'|'error';
@@ -45,6 +46,8 @@ export default function App(){
   const [imageStatus,setImageStatus]=useState<string|null>(null);
   const imageJob=useRef(false);
   const projectSession=useRef(0);
+  const checkpoint=useRef<{id:string;updatedAt:number;time:number}|null>(null);
+  const quotaWarned=useRef(false);
   const copiedStyle=useRef<Partial<SlideElement>|null>(null);
   const copiedKind=useRef<SlideElement['kind']|null>(null);
   const [saveState,setSaveState]=useState<SaveState>('saved');
@@ -69,6 +72,16 @@ export default function App(){
       void saveProject(project).then(()=>{setSaveState('saved');void refresh()}).catch(()=>setSaveState('error'));
     },650);return()=>window.clearTimeout(saveTimer.current);
   },[project,view,refresh]);
+  useEffect(()=>{
+    if(view!=='editor')return;
+    const timer=window.setInterval(()=>{
+      const previous=checkpoint.current;
+      if(previous?.id===project.id&&previous.updatedAt===project.updatedAt)return;
+      void saveVersion(project).then(()=>{checkpoint.current={id:project.id,updatedAt:project.updatedAt,time:Date.now()}}).catch(()=>{});
+      if(!quotaWarned.current&&navigator.storage?.estimate)void navigator.storage.estimate().then(({usage,quota})=>{if(usage&&quota&&usage/quota>.85){quotaWarned.current=true;setToast({type:'error',message:'مساحة التخزين تقترب من الامتلاء؛ صدّر نسخة احتياطية من مشاريعك.'})}}).catch(()=>{});
+    },300000);
+    return()=>window.clearInterval(timer);
+  },[project,view]);
 
   const commit=useCallback((mutate:(draft:Project)=>void)=>{
     const next=structuredClone(project);mutate(next);next.updatedAt=Date.now();dispatch({type:'commit',project:next});
@@ -83,7 +96,7 @@ export default function App(){
     if(imageJob.current){showError('انتظر اكتمال استيراد الصور الحالي');return}
     const session=projectSession.current;
     imageJob.current=true;setImageStatus('جارٍ قراءة المشروع وصوره…');
-    try{const embedded=await embedProjectImages(await readJsonFile(file),(done,total)=>setImageStatus(`جارٍ تضمين صور المشروع · ${done}/${total}`));const next=normalizeProject(embedded.project);next.id=uid('project');next.title=next.title||file.name.replace(/\.[^.]+$/,'');await saveProject(next);if(projectSession.current===session)open(next);else void refresh();if(embedded.failed)showError(`استُورد المشروع، لكن تعذر تضمين ${embedded.failed} رابط صورة. استبدل الصور الناقصة من خصائصها.`);else showOk('تم استيراد المشروع وتضمين صوره بنجاح')}
+    try{const raw=/\.atharzip$/i.test(file.name)?await readProjectArchive(file):await readJsonFile(file);const embedded=await embedProjectImages(raw,(done,total)=>setImageStatus(`جارٍ تضمين صور المشروع · ${done}/${total}`));const next=normalizeProject(embedded.project);next.id=uid('project');next.title=next.title||file.name.replace(/\.[^.]+$/,'');await saveProject(next);if(projectSession.current===session)open(next);else void refresh();if(embedded.failed)showError(`استُورد المشروع، لكن تعذر تضمين ${embedded.failed} رابط صورة. استبدل الصور الناقصة من خصائصها.`);else showOk('تم استيراد المشروع وتضمين صوره بنجاح')}
     catch(error){showError(error instanceof Error?error.message:'تعذر استيراد المشروع')}
     finally{imageJob.current=false;setImageStatus(null)}
   };
@@ -123,6 +136,7 @@ export default function App(){
   });
   const imagesPending=()=>{if(!imageJob.current)return false;showError('انتظر اكتمال تضمين الصور قبل التصدير');return true};
   const exportJson=()=>{if(imagesPending())return;downloadBlob(`${cleanFileName(project.title)}.athar.json`,new Blob([JSON.stringify(project,null,2)],{type:'application/json;charset=utf-8'}));showOk('تم حفظ نسخة قابلة للتعديل')};
+  const exportArchive=async()=>{if(imagesPending())return;try{const blob=await makeProjectArchive(project);downloadBlob(`${cleanFileName(project.title)}.atharzip`,blob);showOk('تم حفظ المشروع المضغوط مع وسائطه')}catch{showError('تعذر إنشاء ملف المشروع المضغوط')}};
   const exportHtml=()=>{if(imagesPending())return;downloadBlob(`${cleanFileName(project.title)}.html`,new Blob([buildStandaloneHtml(project,theme)],{type:'text/html;charset=utf-8'}));showOk('تم تصدير عرض مستقل يعمل دون إنترنت')};
   const runVisualExport=async(kind:'png'|'pdf'|'pptx')=>{if(exportBusy||imagesPending())return;setExportBusy(`جارٍ تجهيز ${kind.toUpperCase()}…`);try{const onProgress=(done:number,total:number)=>setExportBusy(`جارٍ تجهيز ${kind.toUpperCase()} · ${done}/${total}`);if(kind==='png')await exportPngArchive(project,theme,onProgress);if(kind==='pdf')await exportPdf(project,theme,onProgress);if(kind==='pptx')await exportPowerPoint(project,theme,onProgress);showOk('اكتمل التصدير')}catch(error){showError(error instanceof Error?error.message:'تعذر التصدير')}finally{setExportBusy(null)}};
   const backupAll=async()=>{try{const projects=await exportAllProjects();downloadBlob('athar-backup.json',new Blob([JSON.stringify({format:'athar-backup',version:1,projects},null,2)],{type:'application/json'}));showOk(`تم تصدير ${projects.length} مشاريع`)}catch(error){showError(error instanceof Error?error.message:'تعذر إنشاء النسخة الاحتياطية')}};
@@ -174,7 +188,7 @@ export default function App(){
 
   if(view==='dashboard')return <><Dashboard projects={summaries} loading={loading} onCreate={create} onCreateLesson={(input:LessonInput)=>{const next=createLesson(input);void saveProject(next);open(next)}} onOpenReadyLesson={()=>void openReadyLesson()} onOpen={(id)=>void openStored(id)} onDuplicate={(id)=>void loadProject(id).then((value)=>value&&duplicateStoredProject(value)).then(()=>refresh())} onDelete={(id)=>{if(confirm('هل تريد حذف المشروع من هذا الجهاز؟'))void deleteProject(id).then(refresh)}} onImport={(file)=>void importFile(file)} onBackup={()=>void backupAll()} onRestore={(file)=>void restoreAll(file)}/>{imageStatus&&<div className="import-progress" role="status">{imageStatus}</div>}{toast&&<div className={`toast ${toast.type}`}>{toast.message}</div>}</>;
   if(view==='presenter')return <Presenter project={project} theme={theme} onClose={()=>setView('editor')}/>;
-  return <div className={`app-shell ${focusMode?'focus-mode':''}`}><Topbar title={project.title} saveState={saveState} canUndo={!!history.past.length} canRedo={!!history.future.length} zoom={zoom} exportBusy={exportBusy} onTitle={(title)=>patchProject({title})} onHome={()=>{if(imageJob.current){showError('انتظر اكتمال تضمين الصور قبل العودة إلى المشاريع');return}void saveProject(project).then(()=>{setView('dashboard');void refresh()}).catch(()=>showError('تعذر الحفظ. صدّر نسخة قبل مغادرة المشروع.'))}} onUndo={()=>dispatch({type:'undo'})} onRedo={()=>dispatch({type:'redo'})} onExportJson={exportJson} onExportHtml={exportHtml} onExportPng={()=>void runVisualExport('png')} onExportPdf={()=>void runVisualExport('pdf')} onExportPptx={()=>void runVisualExport('pptx')} onImport={()=>importInput.current?.click()} onPresent={()=>setView('presenter')} onZoom={setZoom} onMobileSidebar={()=>setMobilePanel((value)=>value==='sidebar'?null:'sidebar')} onMobileInspector={()=>setMobilePanel((value)=>value==='inspector'?null:'inspector')}/><input ref={importInput} hidden type="file" accept=".json,.athar,application/json" onChange={(e)=>e.target.files?.[0]&&void importFile(e.target.files[0])}/>
+  return <div className={`app-shell ${focusMode?'focus-mode':''}`}><Topbar title={project.title} saveState={saveState} canUndo={!!history.past.length} canRedo={!!history.future.length} zoom={zoom} exportBusy={exportBusy} onTitle={(title)=>patchProject({title})} onHome={()=>{if(imageJob.current){showError('انتظر اكتمال تضمين الصور قبل العودة إلى المشاريع');return}void saveProject(project).then(()=>{setView('dashboard');void refresh()}).catch(()=>showError('تعذر الحفظ. صدّر نسخة قبل مغادرة المشروع.'))}} onUndo={()=>dispatch({type:'undo'})} onRedo={()=>dispatch({type:'redo'})} onExportJson={exportJson} onExportArchive={()=>void exportArchive()} onExportHtml={exportHtml} onExportPng={()=>void runVisualExport('png')} onExportPdf={()=>void runVisualExport('pdf')} onExportPptx={()=>void runVisualExport('pptx')} onImport={()=>importInput.current?.click()} onPresent={()=>setView('presenter')} onZoom={setZoom} onMobileSidebar={()=>setMobilePanel((value)=>value==='sidebar'?null:'sidebar')} onMobileInspector={()=>setMobilePanel((value)=>value==='inspector'?null:'inspector')}/><input ref={importInput} hidden type="file" accept=".json,.athar,.atharzip,application/json" onChange={(e)=>e.target.files?.[0]&&void importFile(e.target.files[0])}/>
     <div className="editor-layout"><EditorSidebar imageBusy={!!imageStatus} onImportImages={(sources)=>void importImages(sources)} mobileOpen={mobilePanel==='sidebar'} project={project} slide={slide} theme={theme} selectedId={selectedId} selectedIds={selectedIds} onSelectSlide={(id)=>{setActiveSlideId(id);setSelectedId(null)}} onAddSlide={addSlide} onDuplicateSlide={duplicateSlide} onDeleteSlide={removeSlide} onReorderSlide={reorderSlide} onMoveSlide={moveSlide} onCopySlide={copySlide} onPasteSlide={pasteSlide} onSelectElement={selectElement} onToggleElement={toggleElement} onAddElement={addElement} onPatchElement={patchElement} onDeleteElement={deleteElementById} onDuplicateElement={duplicateElement} onReorderElement={reorderElement} onApplyTheme={applyTheme} onSaveTemplate={saveTemplate} onUseCustomTemplate={useCustomTemplate} onExportTemplates={exportTemplates} onImportTemplates={(file)=>void importTemplates(file)} onError={showError}/>
       <main className="workspace">
         <div className="studio-tools"><button className="focus-toggle" onClick={()=>setFocusMode(!focusMode)}>{focusMode?'إنهاء التركيز':'وضع التركيز'}</button><button onClick={()=>setShowGrid(!showGrid)}>{showGrid?'إخفاء الشبكة':'إظهار الشبكة'}</button><button disabled={!element} onClick={copyStyle}>نسخ التنسيق</button><button disabled={!selectedId||!copiedStyle.current} onClick={pasteStyle}>لصق التنسيق</button><button onClick={()=>setAuditOpen(true)}>فحص العرض {issues.length?`(${issues.length})`:'✓'}</button><button onClick={()=>void captureVersion()}>حفظ نسخة</button><button onClick={()=>void listVersions(project.id).then((list)=>{setVersions(list);setVersionsOpen(true)}).catch(()=>showError('تعذر فتح سجل النسخ'))}>سجل النسخ</button></div>

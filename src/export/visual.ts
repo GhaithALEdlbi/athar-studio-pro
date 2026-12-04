@@ -5,6 +5,7 @@ import JSZip from 'jszip';
 import type {Project,Theme} from '../domain/types';
 import {buildStandaloneHtml} from './standalone';
 import {cleanFileName,downloadBlob} from '../utils/files';
+import {addEditableSlide,canExportEditable} from './editablePptx';
 
 async function captureSlides(project:Project,theme:Theme,onProgress?:(done:number,total:number)=>void):Promise<string[]>{
   const frame=document.createElement('iframe');
@@ -54,6 +55,6 @@ export async function exportPdf(project:Project,theme:Theme,onProgress?:(done:nu
 export async function exportPowerPoint(project:Project,theme:Theme,onProgress?:(done:number,total:number)=>void):Promise<void>{
   const images=await captureSlides(project,theme,onProgress),pptx=new PptxGenJS();
   pptx.layout='LAYOUT_WIDE';pptx.author='أَثَر Studio Pro';pptx.subject='عرض محلي من أَثَر';pptx.title=project.title;
-  images.forEach((image)=>{const slide=pptx.addSlide();slide.addImage({data:image,x:0,y:0,w:13.333333,h:7.5})});
+  images.forEach((image,index)=>{const source=project.slides[index];if(canExportEditable(source))addEditableSlide(pptx,source);else{const slide=pptx.addSlide();slide.addImage({data:image,x:0,y:0,w:13.333333,h:7.5});if(source.notes)slide.addNotes(source.notes)}});
   await pptx.writeFile({fileName:`${cleanFileName(project.title)}.pptx`});
 }

@@ -170,6 +170,7 @@ export interface QuizElement extends ElementBase {
   correctIndices?:number[];
   answerText?:string;
   explanation:string;
+  hint?:string;
   accent:string;
   textColor:string;
 }

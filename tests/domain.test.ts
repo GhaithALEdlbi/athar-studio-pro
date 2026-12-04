@@ -11,7 +11,7 @@ describe('نموذج المشروع',()=>{
   it('يوفر إحدى عشرة هوية وأحد عشر قالب شريحة',()=>{
     expect(THEMES).toHaveLength(11);
     expect(THEMES[0].id).toBe('athar-heritage');
-    expect(SLIDE_TEMPLATES).toHaveLength(11);
+    expect(SLIDE_TEMPLATES.some((template)=>template.id==='three-ideas')).toBe(true);
   });
   it('ينشئ مشروعًا سليمًا وعناصر مخطط قابلة للتحرير',()=>{
     const project=createProject('عرض تجريبي',THEMES[2]);

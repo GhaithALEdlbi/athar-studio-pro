@@ -69,7 +69,8 @@ function QuizContent({element}:{element:Extract<SlideElement,{kind:'quiz'}>}){
   const [answer,setAnswer]=useState('');
   const [result,setResult]=useState<boolean|null>(null);
   const [revealed,setRevealed]=useState(false);
-  useEffect(()=>{setChoice(null);setSelected([]);setOrder(element.options.map((_,i)=>i).reverse());setMatches({});setAnswer('');setResult(null);setRevealed(false)},[element.id,element.mode,element.options]);
+  const [hintVisible,setHintVisible]=useState(false);
+  useEffect(()=>{setChoice(null);setSelected([]);setOrder(element.options.map((_,i)=>i).reverse());setMatches({});setAnswer('');setResult(null);setRevealed(false);setHintVisible(false)},[element.id,element.mode,element.options]);
   const stop=(event:React.SyntheticEvent)=>event.stopPropagation();
   const check=()=>{if(mode==='multi'){const correct=[...(element.correctIndices||[element.correctIndex])].sort((a,b)=>a-b);setResult(JSON.stringify([...selected].sort((a,b)=>a-b))===JSON.stringify(correct))}if(mode==='order')setResult(order.every((value,index)=>value===index));if(mode==='match')setResult(element.options.every((option,index)=>matches[index]===option.match));if(mode==='fill'){const normalized=(value:string)=>value.normalize('NFKC').replace(/[\u064B-\u065F]/g,'').trim().toLowerCase();setResult(Boolean(element.answerText)&&normalized(answer)===normalized(element.answerText||''))}};
   return <div className="quiz-content" style={{color:element.textColor,'--quiz-accent':element.accent} as CSSProperties} onPointerDown={stop}>
@@ -79,6 +80,7 @@ function QuizContent({element}:{element:Extract<SlideElement,{kind:'quiz'}>}){
     {mode==='match'&&<div className="quiz-activity-list">{element.options.map((option,index)=><label key={option.id}><span>{option.text}</span><select value={matches[index]||''} onChange={(event)=>{setMatches({...matches,[index]:event.target.value});setResult(null)}}><option value="">اختر المطابقة</option>{element.options.map((candidate)=><option key={candidate.id} value={candidate.match||''}>{candidate.match}</option>)}</select></label>)}</div>}
     {mode==='fill'&&<input className="quiz-fill" value={answer} onChange={(event)=>{setAnswer(event.target.value);setResult(null)}} placeholder="اكتب الإجابة هنا" onPointerDown={stop}/>}
     {mode==='reveal'?<button className="quiz-action" onClick={(event)=>{event.stopPropagation();setRevealed(true)}}>اكشف الجواب</button>:['multi','order','match','fill'].includes(mode)&&<button className="quiz-action" onClick={(event)=>{event.stopPropagation();check()}}>تحقّق من الإجابة</button>}
+    {element.hint&&<button className="quiz-action" type="button" onClick={(event)=>{event.stopPropagation();setHintVisible(!hintVisible)}}>تلميح</button>}{hintVisible&&<div className="quiz-feedback">{element.hint}</div>}
     {(result!==null||revealed)&&<div className={`quiz-feedback ${result===false?'error':'success'}`}><strong>{revealed?'الجواب':result?'إجابة صحيحة!':'حاول مرة أخرى'}</strong><span>{revealed||result?element.explanation:'راجع اختياراتك ثم أعد المحاولة.'}</span><button type="button" onClick={(event)=>{event.stopPropagation();setChoice(null);setSelected([]);setResult(null);setRevealed(false)}}>إعادة</button></div>}
   </div>;
 }

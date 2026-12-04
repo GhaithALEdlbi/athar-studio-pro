@@ -30,6 +30,7 @@ export function EditorSidebar(props:Props){
   const [dragOverSlideId,setDragOverSlideId]=useState<string|null>(null);
   const imageInput=useRef<HTMLInputElement>(null);
   const [imageUrl,setImageUrl]=useState('');
+  const [assetSearch,setAssetSearch]=useState('');
   const mediaInput=useRef<HTMLInputElement>(null);
   const templateInput=useRef<HTMLInputElement>(null);
 
@@ -73,7 +74,7 @@ export function EditorSidebar(props:Props){
           <button onClick={()=>addSpecial('quiz')}><CircleHelp/><span>سؤال تفاعلي</span></button>
         </div></section>
         <section className="insert-section"><h3>أشكال هندسية</h3><div className="shape-grid">{shapeTypes.map((shape)=><button key={shape.id} onClick={()=>props.onAddElement(shapeElement(props.theme,shape.id))}><span className={`shape-icon ${shape.id}`}></span>{shape.label}</button>)}</div></section>
-        {!!assets.length&&<section className="insert-section"><h3>مكتبة ملفات هذا المشروع</h3><p className="section-help">اضغط على صورة أو وسيط سبق استخدامه لإضافته من جديد.</p><div className="asset-list">{assets.map((asset)=><button key={asset.id} title={asset.name} onClick={()=>props.onAddElement({...structuredClone(asset),id:uid(asset.kind),x:300,y:230,locked:false,hidden:false})}>{asset.kind==='image'?<img src={asset.src} alt=""/>:<span>▶</span>}<small>{asset.name}</small></button>)}</div></section>}
+        {!!assets.length&&<section className="insert-section"><h3>مكتبة ملفات هذا المشروع</h3><input aria-label="بحث في مكتبة الملفات" placeholder="ابحث باسم الصورة أو الوسيط" value={assetSearch} onChange={(event)=>setAssetSearch(event.target.value)}/><p className="section-help">اضغط على الملف لإضافته، أو على اسم الشريحة للانتقال إليها.</p><div className="asset-list">{assets.filter((asset)=>asset.name.toLocaleLowerCase().includes(assetSearch.toLocaleLowerCase())).map((asset)=><div key={asset.id}><button title={asset.name} onClick={()=>props.onAddElement({...structuredClone(asset),id:uid(asset.kind),x:300,y:230,locked:false,hidden:false})}>{asset.kind==='image'?<img src={asset.src} alt=""/>:<span>▶</span>}<small>{asset.name}</small></button>{props.project.slides.filter((slide)=>slide.elements.some((item)=>(item.kind==='image'||item.kind==='media')&&item.src===asset.src)).map((slide)=><button key={slide.id} onClick={()=>props.onSelectSlide(slide.id)}>{slide.name}</button>)}</div>)}</div></section>}
         <div className="drop-tip"><ImagePlus/><div><strong>السحب والإفلات</strong><span>يمكنك سحب أي صورة من جهازك وإفلاتها مباشرة داخل الشريحة.</span></div></div>
       </>}
       {tab==='templates'&&<>

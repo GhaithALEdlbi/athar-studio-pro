@@ -16,7 +16,7 @@ export function auditProject(project:Project):AuditIssue[]{
         const charsPerLine=Math.max(1,Math.floor((element.width-Math.max(0,element.padding)*2)/(element.fontSize*.55)));
         const expectedLines=element.text.split('\n').reduce((count,line)=>count+Math.max(1,Math.ceil(line.length/charsPerLine)),0);
         const capacity=Math.max(1,Math.floor((element.height-Math.max(0,element.padding)*2)/(element.fontSize*element.lineHeight)));
-        if(expectedLines>capacity+1)add(`قد يخرج النص «${element.name}» من إطاره؛ راجع معاينة الشريحة`);
+        if(expectedLines>capacity+1)add(`قد يخرج النص «${element.name}» من إطاره؛ جرّب تقسيمه بين شريحتين أو اختصاره، ثم راجع المعاينة`);
       }
       if(element.kind==='image'&&!element.src)add(`الصورة «${element.name}» بلا ملف`);
       if(element.kind==='media'&&!element.src)add(`الوسيط «${element.name}» بلا ملف`);
