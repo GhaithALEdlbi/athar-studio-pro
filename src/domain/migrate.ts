@@ -78,7 +78,17 @@ export const normalizeProject = (raw: unknown): Project => {
         notes:safeString(slide.notes,'',20_000),
         transition:['fade','slide','zoom','none'].includes(String(slide.transition)) ? slide.transition as 'fade'|'slide'|'zoom'|'none' : 'fade',
       })),
-      customTemplates:Array.isArray(raw.customTemplates)?raw.customTemplates.slice(0,100).filter(isRecord).map((template)=>({id:safeString(template.id,uid('template'),120),name:safeString(template.name,'قالب خاص',160),createdAt:Number(template.createdAt)||Date.now(),slide:{...blankSlide(getTheme(seed),safeString(isRecord(template.slide)?template.slide.name:'','قالب',160)),elements:isRecord(template.slide)&&Array.isArray(template.slide.elements)?template.slide.elements.slice(0,500).map(sanitizeElement).filter((item):item is SlideElement=>Boolean(item)):[]}})):[],
+      customTemplates:Array.isArray(raw.customTemplates)?raw.customTemplates.slice(0,100).filter(isRecord).map((template)=>{
+        const source=isRecord(template.slide)?template.slide:{};
+        return {id:safeString(template.id,uid('template'),120),name:safeString(template.name,'قالب خاص',160),createdAt:Number(template.createdAt)||Date.now(),slide:{
+          ...blankSlide(getTheme(seed),safeString(source.name,'قالب',160)),
+          background:safeString(source.background,'#ffffff',120),
+          backgroundImage:sanitizeDataImage(source.backgroundImage),
+          elements:Array.isArray(source.elements)?source.elements.slice(0,500).map(sanitizeElement).filter((item):item is SlideElement=>Boolean(item)):[],
+          notes:safeString(source.notes,'',20_000),
+          transition:['fade','slide','zoom','none'].includes(String(source.transition))?source.transition as 'fade'|'slide'|'zoom'|'none':'fade',
+        }};
+      }):[],
     };
     if (!project.slides.length) project.slides = seed.slides;
     if (isRecord(raw.customTheme)) project.customTheme = raw.customTheme as unknown as Project['customTheme'];
