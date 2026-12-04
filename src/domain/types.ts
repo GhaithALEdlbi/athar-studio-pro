@@ -44,6 +44,7 @@ export interface ElementBase {
   locked: boolean;
   hidden: boolean;
   reveal?: boolean;
+  revealOrder?: number;
   groupId?: string;
 }
 

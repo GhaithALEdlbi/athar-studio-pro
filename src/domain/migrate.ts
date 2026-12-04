@@ -25,6 +25,7 @@ const sanitizeElement = (value: unknown): SlideElement | null => {
   copy.locked = Boolean(copy.locked);
   copy.hidden = Boolean(copy.hidden);
   copy.reveal = Boolean(copy.reveal);
+  if(typeof copy.revealOrder==='number'&&Number.isFinite(copy.revealOrder))copy.revealOrder=Math.max(1,Math.min(999,Math.round(copy.revealOrder)));else delete copy.revealOrder;
   if (copy.kind === 'image') {
     copy.src=sanitizeDataImage(copy.src);
     copy.alt=safeString(copy.alt,'',2000);

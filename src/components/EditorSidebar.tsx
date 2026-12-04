@@ -31,6 +31,7 @@ export function EditorSidebar(props:Props){
   const imageInput=useRef<HTMLInputElement>(null);
   const [imageUrl,setImageUrl]=useState('');
   const [assetSearch,setAssetSearch]=useState('');
+  const [themeSearch,setThemeSearch]=useState('');
   const mediaInput=useRef<HTMLInputElement>(null);
   const templateInput=useRef<HTMLInputElement>(null);
 
@@ -84,7 +85,7 @@ export function EditorSidebar(props:Props){
         <button className="wide-action" onClick={props.onExportTemplates}><LayoutTemplate/>تصدير قوالبي</button><button className="wide-action" onClick={()=>templateInput.current?.click()}><LayoutTemplate/>استيراد قوالب</button><input ref={templateInput} hidden type="file" accept=".json,application/json" onChange={(e)=>{const file=e.target.files?.[0];if(file)props.onImportTemplates(file);e.target.value=''}}/>
         {!!props.project.customTemplates.length&&<section className="custom-templates"><h3>قوالبي</h3>{props.project.customTemplates.map((template)=><button key={template.id} onClick={()=>props.onUseCustomTemplate(template.id)}>{template.name}</button>)}</section>}
         <div className="panel-heading theme-heading"><div><small>الهوية البصرية</small><h2>تصاميم جاهزة</h2></div></div>
-        <div className="theme-list">{(awaitThemes()).map((theme)=><button key={theme.id} className={props.project.themeId===theme.id&&!props.project.customTheme?'active':''} onClick={()=>props.onApplyTheme(theme)}><span className="theme-swatch" style={{background:theme.background}}><i style={{background:theme.accent}}/><i style={{background:theme.accent2}}/></span><span><strong>{theme.name}</strong><small>{theme.description}</small></span></button>)}</div>
+        <input aria-label="بحث في التصاميم" placeholder="ابحث عن تصميم" value={themeSearch} onChange={(event)=>setThemeSearch(event.target.value)}/><div className="theme-list">{(awaitThemes()).filter((theme)=>(theme.name+' '+theme.description).includes(themeSearch.trim())).map((theme)=><button key={theme.id} className={props.project.themeId===theme.id&&!props.project.customTheme?'active':''} onClick={()=>props.onApplyTheme(theme)}><span className="theme-swatch" style={{background:theme.background}}><i style={{background:theme.accent}}/><i style={{background:theme.accent2}}/></span><span><strong>{theme.name}</strong><small>{theme.description}</small></span></button>)}</div>
       </>}
       {tab==='layers'&&<>
         <div className="panel-heading"><div><small>{props.slide.elements.length} عناصر</small><h2>طبقات الشريحة</h2></div></div>

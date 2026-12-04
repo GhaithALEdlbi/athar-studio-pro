@@ -2,6 +2,7 @@ import type {Project,SlideElement,Theme} from '../domain/types';
 import {imagePresentation} from '../domain/images';
 import {renderChartSvg} from '../domain/chart';
 import {renderMapSvg} from '../domain/map';
+import {revealStep} from '../domain/reveal';
 
 const esc=(value:unknown)=>String(value??'').replace(/[&<>"']/g,(char)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]!));
 const color=(value:string)=>/^#[0-9a-f]{3,8}$/i.test(value)||/^(transparent|white|black)$/i.test(value)?value:'#000000';
@@ -39,7 +40,7 @@ function renderElement(element:SlideElement, index:number):string {
   if(element.kind==='chart')content=`<div class="chart-content">${renderChartSvg(element)}</div>`;
   if(element.kind==='map')content=`<div class="chart-content">${renderMapSvg(element)}</div>`;
   if(element.kind==='quiz') content=renderQuiz(element);
-  return `<div class="element" ${element.reveal?'data-click-reveal="1"':''} style="${frame(element,index)}">${content}</div>`;
+  return `<div class="element" ${element.reveal?`data-click-reveal="${revealStep(element,index)}"`:''} style="${frame(element,index)}">${content}</div>`;
 }
 
 const presentationCss=(theme:Theme)=>`
@@ -74,11 +75,14 @@ export function buildStandaloneHtml(project:Project,theme:Theme,includeNotes=tru
     const pages=[...document.querySelectorAll('.page')],deck=document.querySelector('.deck'),counter=document.getElementById('counter'),bar=document.getElementById('progress'),notes=document.getElementById('notes'),toc=document.getElementById('toc');let index=0,revealed=0;
     const resize=()=>{const s=Math.min(innerWidth*.96/1600,(innerHeight-138)/900);deck.style.width=(1600*s)+'px';deck.style.height=(900*s)+'px';pages.forEach(p=>p.style.transform='scale('+s+')')};
     const go=n=>{index=Math.max(0,Math.min(pages.length-1,n));revealed=0;pages.forEach((p,j)=>p.classList.toggle('active',index===j));pages[index].querySelectorAll('[data-click-reveal]').forEach(item=>item.style.visibility='hidden');counter.textContent=(index+1)+' / '+pages.length;bar.style.width=((index+1)/pages.length*100)+'%';notes.textContent=pages[index].dataset.notes||'لا توجد ملاحظات لهذه الشريحة.'};
-    const advance=()=>{const items=[...pages[index].querySelectorAll('[data-click-reveal]')];if(revealed<items.length){items[revealed].style.visibility='visible';revealed++}else go(index+1)};
+    const revealItems=()=>[...pages[index].querySelectorAll('[data-click-reveal]')];
+    const revealGroups=()=>[...new Set(revealItems().map(item=>+item.dataset.clickReveal))].sort((a,b)=>a-b);
+    const advance=()=>{const items=revealItems(),groups=revealGroups();if(revealed<groups.length){const step=groups[revealed++];items.filter(item=>+item.dataset.clickReveal===step).forEach(item=>item.style.visibility='visible')}else go(index+1)};
+    const previous=()=>{if(revealed>0){const step=revealGroups()[--revealed];revealItems().filter(item=>+item.dataset.clickReveal===step).forEach(item=>item.style.visibility='hidden')}else go(index-1)};
     const feedback=(quiz,correct,reveal=false)=>{const box=quiz.querySelector('.quiz-feedback');box.className='quiz-feedback '+(correct?'success':'error');box.textContent=reveal?'الجواب: '+quiz.dataset.explanation:correct?'✓ إجابة صحيحة — '+quiz.dataset.explanation:'ليست الإجابة الصحيحة، حاول مرة أخرى.'};
     document.addEventListener('click',e=>{
       const target=e.target;
-      const action=target.closest('[data-action]');if(action){const name=action.dataset.action;if(name==='next')advance();if(name==='prev')go(index-1);if(name==='notes')notes.classList.toggle('hidden');if(name==='toc')toc.classList.toggle('hidden');if(name==='full'){if(!document.fullscreenElement)document.documentElement.requestFullscreen();else document.exitFullscreen()}}
+      const action=target.closest('[data-action]');if(action){const name=action.dataset.action;if(name==='next')advance();if(name==='prev')previous();if(name==='notes')notes.classList.toggle('hidden');if(name==='toc')toc.classList.toggle('hidden');if(name==='full'){if(!document.fullscreenElement)document.documentElement.requestFullscreen();else document.exitFullscreen()}}
       const tocButton=target.closest('[data-index]');if(tocButton){go(+tocButton.dataset.index);toc.classList.add('hidden')}
       const quiz=target.closest('.quiz');if(!quiz)return;
       const option=target.closest('[data-quiz-option]');if(option){const chosen=+option.dataset.quizOption;if(quiz.dataset.mode==='multi'){option.classList.toggle('selected');quiz.querySelector('.quiz-feedback').className='quiz-feedback hidden'}else{const correct=+quiz.dataset.correct;quiz.querySelectorAll('[data-quiz-option]').forEach((item,i)=>item.className=i===correct?'correct':i===chosen?'wrong':'dimmed');feedback(quiz,chosen===correct)}return}
@@ -86,7 +90,7 @@ export function buildStandaloneHtml(project:Project,theme:Theme,includeNotes=tru
       if(target.closest('[data-quiz-reveal]')){feedback(quiz,true,true);return}
       if(target.closest('[data-quiz-check]')){let correct=false;const mode=quiz.dataset.mode;if(mode==='multi'){const selected=[...quiz.querySelectorAll('[data-quiz-option].selected')].map(item=>+item.dataset.quizOption).sort((a,b)=>a-b);correct=JSON.stringify(selected)===JSON.stringify(JSON.parse(quiz.dataset.multi).sort((a,b)=>a-b))}if(mode==='order')correct=[...quiz.querySelectorAll('[data-order-index]')].every((item,i)=>+item.dataset.orderIndex===i);if(mode==='match'){const answers=JSON.parse(quiz.dataset.matches);correct=[...quiz.querySelectorAll('[data-match-prompt]')].every((item,i)=>Boolean(answers[i])&&item.value===answers[i])}if(mode==='fill'){const norm=s=>s.normalize('NFKC').replace(/[\\u064B-\\u065F]/g,'').trim().toLowerCase();correct=Boolean(quiz.dataset.answer)&&norm(quiz.querySelector('[data-quiz-fill]').value)===norm(quiz.dataset.answer)}feedback(quiz,correct)}
     });
-    addEventListener('keydown',e=>{if(e.target.matches('input,textarea,select,button'))return;if(e.key==='ArrowLeft'||e.key===' '){e.preventDefault();advance()}if(e.key==='ArrowRight')go(index-1);if(e.key.toLowerCase()==='n')notes.classList.toggle('hidden');if(e.key.toLowerCase()==='o')toc.classList.toggle('hidden');if(e.key.toLowerCase()==='f'){if(!document.fullscreenElement)document.documentElement.requestFullscreen();else document.exitFullscreen()}if(e.key==='Escape'){notes.classList.add('hidden');toc.classList.add('hidden')}});
+    addEventListener('keydown',e=>{if(e.target.matches('input,textarea,select,button'))return;if(e.key==='ArrowLeft'||e.key===' '){e.preventDefault();advance()}if(e.key==='ArrowRight')previous();if(e.key.toLowerCase()==='n')notes.classList.toggle('hidden');if(e.key.toLowerCase()==='o')toc.classList.toggle('hidden');if(e.key.toLowerCase()==='f'){if(!document.fullscreenElement)document.documentElement.requestFullscreen();else document.exitFullscreen()}if(e.key==='Escape'){notes.classList.add('hidden');toc.classList.add('hidden')}});
     addEventListener('resize',resize);resize();go(0)
   })()`;
   return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="${color(theme.background)}"><title>${esc(project.title)} — أَثَر</title><style>${presentationCss(theme)}</style></head><body><header class="top"><span>أَثَر STUDIO · ${esc(project.title)}</span><div><button data-action="toc">☷ الفهرس</button><button data-action="notes">▤ الملاحظات</button><button data-action="full">⛶ ملء الشاشة</button></div></header><main class="stage"><div class="deck">${pages}</div></main><footer class="controls"><button data-action="prev">السابق ←</button><span id="counter"></span><div class="progress"><i id="progress"></i></div><button data-action="next">→ التالي</button></footer><aside id="notes" class="notes hidden"></aside><nav id="toc" class="toc hidden">${toc}</nav><script>${script}</script></body></html>`;
