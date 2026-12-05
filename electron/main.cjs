@@ -14,6 +14,7 @@ function createWindow() {
   });
   window.setMenuBarVisibility(false);
   window.webContents.setWindowOpenHandler(({url}) => {
+    if (url === entryURL + '#speaker-console') return {action:'allow',overrideBrowserWindowOptions:{width:1100,height:750,title:'أَثَر — نافذة المحاضر',webPreferences:{contextIsolation:true,sandbox:true,nodeIntegration:false}}};
     if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
     return {action: 'deny'};
   });

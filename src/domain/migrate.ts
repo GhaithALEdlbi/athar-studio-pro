@@ -26,6 +26,10 @@ const sanitizeElement = (value: unknown): SlideElement | null => {
   copy.hidden = Boolean(copy.hidden);
   copy.reveal = Boolean(copy.reveal);
   if(typeof copy.revealOrder==='number'&&Number.isFinite(copy.revealOrder))copy.revealOrder=Math.max(1,Math.min(999,Math.round(copy.revealOrder)));else delete copy.revealOrder;
+  if(copy.kind==='text'){
+    copy.text=safeString(copy.text,'',50000);
+    copy.spans=(Array.isArray(copy.spans)?copy.spans:[]).slice(0,200).filter((span)=>span&&Number.isInteger(span.start)&&Number.isInteger(span.end)&&span.start>=0&&span.end>span.start&&span.end<=copy.text.length).map((span)=>({start:span.start,end:span.end,bold:!!span.bold,color:typeof span.color==='string'&&/^#[0-9a-f]{6}$/i.test(span.color)?span.color:undefined}));
+  }
   if (copy.kind === 'image') {
     copy.src=sanitizeDataImage(copy.src);
     copy.alt=safeString(copy.alt,'',2000);
@@ -50,6 +54,7 @@ const sanitizeElement = (value: unknown): SlideElement | null => {
     copy.answerText=safeString(copy.answerText,'',1000);
     copy.explanation=safeString(copy.explanation,'',2000);
     copy.hint=safeString(copy.hint,'',1000);
+    copy.correctTargetId=safeString(copy.correctTargetId,'',120);copy.wrongTargetId=safeString(copy.wrongTargetId,'',120);
   }
   if(copy.kind==='chart'){
     copy.title=safeString(copy.title,'مخطط',200);

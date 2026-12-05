@@ -61,6 +61,7 @@ export interface TextElement extends ElementBase {
   background: string;
   padding: number;
   borderRadius: number;
+  spans?:{start:number;end:number;bold?:boolean;color?:string}[];
 }
 
 export interface ImageElement extends ElementBase {
@@ -172,6 +173,8 @@ export interface QuizElement extends ElementBase {
   answerText?:string;
   explanation:string;
   hint?:string;
+  correctTargetId?:string;
+  wrongTargetId?:string;
   accent:string;
   textColor:string;
 }

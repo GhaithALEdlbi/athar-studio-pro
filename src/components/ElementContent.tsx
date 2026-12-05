@@ -3,6 +3,7 @@ import type {SlideElement, Theme} from '../domain/types';
 import {renderChartSvg} from '../domain/chart';
 import {renderMapSvg} from '../domain/map';
 import {imagePresentation} from '../domain/images';
+import {textSegments} from '../domain/richText';
 
 const shapeClip:Record<string,string>={
   triangle:'polygon(50% 0,100% 100%,0 100%)',
@@ -11,8 +12,8 @@ const shapeClip:Record<string,string>={
   star:'polygon(50% 0,61% 35%,98% 35%,68% 57%,79% 94%,50% 72%,21% 94%,32% 57%,2% 35%,39% 35%)',
 };
 
-export function ElementContent({element,theme}:{element:SlideElement;theme:Theme}) {
-  if(element.kind==='text') return <div className="text-content" style={{color:element.color,fontSize:element.fontSize,fontWeight:element.fontWeight,fontFamily:element.fontFamily,textAlign:element.align,lineHeight:element.lineHeight,letterSpacing:element.letterSpacing,background:element.background,padding:element.padding,borderRadius:element.borderRadius,whiteSpace:'pre-wrap'}}>{element.text}</div>;
+export function ElementContent({element,theme,onQuizNavigate}:{element:SlideElement;theme:Theme;onQuizNavigate?:(id:string)=>void}) {
+  if(element.kind==='text') return <div className="text-content" style={{color:element.color,fontSize:element.fontSize,fontWeight:element.fontWeight,fontFamily:element.fontFamily,textAlign:element.align,lineHeight:element.lineHeight,letterSpacing:element.letterSpacing,background:element.background,padding:element.padding,borderRadius:element.borderRadius,whiteSpace:'pre-wrap'}}>{textSegments(element).map((part,i)=><span key={i} style={{fontWeight:part.bold?800:undefined,color:part.color}}>{part.text}</span>)}</div>;
   if(element.kind==='image') return <ImageContent element={element}/>;
   if(element.kind==='media') return <div className="media-content">{element.mediaType==='video'?<video controls playsInline src={element.src} loop={element.loop} muted={element.muted}/>:<div className="audio-card"><strong>♫ {element.fileName||'ملف صوتي'}</strong><audio controls src={element.src} loop={element.loop} muted={element.muted}/></div>}</div>;
   if(element.kind==='shape') {
@@ -49,7 +50,7 @@ export function ElementContent({element,theme}:{element:SlideElement;theme:Theme
   if(element.kind==='table') return <div className="table-content" style={{gridTemplateColumns:`repeat(${element.cells[0]?.length||1},minmax(0,1fr))`,gridTemplateRows:`repeat(${element.cells.length},minmax(0,1fr))`,gap:2,background:element.borderColor}}>{element.cells.flatMap((row,r)=>row.map((cell,c)=><div key={`${r}-${c}`} style={{background:r===0&&element.header?element.headerColor:element.cellColor,color:element.textColor,fontSize:element.fontSize,fontWeight:r===0&&element.header?700:400}}>{cell}</div>))}</div>;
   if(element.kind==='chart')return <div className="chart-content" dangerouslySetInnerHTML={{__html:renderChartSvg(element)}}/>;
   if(element.kind==='map')return <div className="chart-content" dangerouslySetInnerHTML={{__html:renderMapSvg(element)}}/>;
-  if(element.kind==='quiz') return <QuizContent element={element}/>;
+  if(element.kind==='quiz') return <QuizContent element={element} onNavigate={onQuizNavigate}/>;
   return null;
 }
 
@@ -60,7 +61,7 @@ function ImageContent({element}:{element:Extract<SlideElement,{kind:'image'}>}){
   return <div className="image-frame" style={{borderRadius:element.borderRadius,border:`${element.borderWidth}px solid ${element.borderColor}`,boxShadow:element.shadow?`0 ${element.shadow/2}px ${element.shadow*2}px #00000035`:'none'}}><img className={`image-content filter-${element.filter}`} src={element.src} alt={element.alt} draggable={false} onError={()=>setFailed(true)} style={{objectFit:element.fit,...imagePresentation(element)}}/></div>;
 }
 
-function QuizContent({element}:{element:Extract<SlideElement,{kind:'quiz'}>}){
+function QuizContent({element,onNavigate}:{element:Extract<SlideElement,{kind:'quiz'}>;onNavigate?:(id:string)=>void}){
   const mode=element.mode||'single';
   const [choice,setChoice]=useState<number|null>(null);
   const [selected,setSelected]=useState<number[]>([]);
@@ -82,6 +83,7 @@ function QuizContent({element}:{element:Extract<SlideElement,{kind:'quiz'}>}){
     {mode==='reveal'?<button className="quiz-action" onClick={(event)=>{event.stopPropagation();setRevealed(true)}}>اكشف الجواب</button>:['multi','order','match','fill'].includes(mode)&&<button className="quiz-action" onClick={(event)=>{event.stopPropagation();check()}}>تحقّق من الإجابة</button>}
     {element.hint&&<button className="quiz-action" type="button" onClick={(event)=>{event.stopPropagation();setHintVisible(!hintVisible)}}>تلميح</button>}{hintVisible&&<div className="quiz-feedback">{element.hint}</div>}
     {(result!==null||revealed)&&<div className={`quiz-feedback ${result===false?'error':'success'}`}><strong>{revealed?'الجواب':result?'إجابة صحيحة!':'حاول مرة أخرى'}</strong><span>{revealed||result?element.explanation:'راجع اختياراتك ثم أعد المحاولة.'}</span><button type="button" onClick={(event)=>{event.stopPropagation();setChoice(null);setSelected([]);setResult(null);setRevealed(false)}}>إعادة</button></div>}
+    {result!==null&&onNavigate&&(result?element.correctTargetId:element.wrongTargetId)&&<button className="quiz-action" type="button" onClick={(event)=>{event.stopPropagation();onNavigate((result?element.correctTargetId:element.wrongTargetId)!)}}>انتقل إلى الشريحة المرتبطة</button>}
   </div>;
 }
 
